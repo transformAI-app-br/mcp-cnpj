@@ -142,6 +142,8 @@ test('REST: rotas, CNPJ no caminho e OpenAPI', async () => {
   const busca = await app.fetch(new Request('https://transformai.app.br/api/v1/cnpj/cnaes?texto=ferragens'));
   assert.equal((await busca.json()).cnaes[0].cnae, '4672900');
   const spec = await app.fetch(new Request('https://transformai.app.br/api/v1/cnpj/openapi.json'));
+  assert.equal(spec.status, 200);
+  assert.equal(spec.headers.get('Cache-Control'), 'private, no-cache');
   assert.equal((await spec.json()).openapi, '3.1.0');
   const getEst = await app.fetch(new Request('https://transformai.app.br/api/v1/cnpj/estabelecimentos'));
   assert.equal(getEst.status, 404, 'GET /estabelecimentos não vira consulta de CNPJ');
