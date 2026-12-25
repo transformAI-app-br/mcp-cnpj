@@ -1,6 +1,7 @@
 // Servidor MCP sem estado (CNPJ) sobre Streamable HTTP: cada POST traz uma mensagem JSON-RPC e recebe a resposta em JSON.
 // Não há sessão nem stream do servidor; por isso GET responde 405, como a especificação permite.
 import { definicoes, executar } from './ferramentas.js';
+import { ErroCorpoGrande, lerJsonComLimite } from './http.js';
 
 export const VERSOES = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const SERVIDOR = {
@@ -26,7 +27,7 @@ function json(corpo, status = 200, extra = {}) {
   return new Response(JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json', ...CORS, ...extra } });
 }
 
-const erroRpc = (id, code, message) => json({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+const erroRpc = (id, code, message, status = 200) => json({ jsonrpc: '2.0', id: id ?? null, error: { code, message } }, status);
 
 async function responder(msg, contexto) {
   const { id, method, params } = msg;
@@ -60,8 +61,9 @@ export async function tratarMcp(req, contexto) {
 
   let msg;
   try {
-    msg = await req.json();
-  } catch {
+    msg = await lerJsonComLimite(req);
+  } catch (erro) {
+    if (erro instanceof ErroCorpoGrande) return erroRpc(null, -32600, erro.message, 413);
     return erroRpc(null, -32700, 'JSON inválido');
   }
   if (Array.isArray(msg)) return erroRpc(null, -32600, 'Lotes de mensagens não são suportados');

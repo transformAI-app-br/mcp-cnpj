@@ -2,6 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { criarApp } from '../src/index.js';
+import { ErroEntrada } from '../src/erros.js';
+import { LIMITE_CORPO_BYTES } from '../src/http.js';
+import { validar } from '../src/validacao.js';
 
 const V = '2026-11';
 const ativa = (n) => [0, n, 0, 0, 0];
@@ -149,4 +152,101 @@ test('REST: rotas, CNPJ no caminho e OpenAPI', async () => {
   assert.equal(getEst.status, 404, 'GET /estabelecimentos não vira consulta de CNPJ');
   const ruim = await app.fetch(new Request('https://transformai.app.br/api/v1/cnpj/contagem', { method: 'POST', body: JSON.stringify({ uf: 'MG' }) }));
   assert.equal(ruim.status, 400);
+});
+
+test('validação: integer, limites de limite/pagina, texto máximo, tipo desconhecido e chaves de protótipo', async () => {
+  const app = criarApp({ leitor: leitorFalso() });
+
+  // limite inválido em contar_estabelecimentos e listar_estabelecimentos
+  for (const ruim of [101, 0, -1, 1.5, '10', {}, true, null]) {
+    const rContar = await chamar(app, 'contar_estabelecimentos', { uf: 'MG', cnae: ['4685100'], limite: ruim });
+    assert.equal(rContar.isError, true, `contar deve rejeitar limite=${JSON.stringify(ruim)}`);
+    const rListar = await chamar(app, 'listar_estabelecimentos', { uf: 'MG', cnae: ['4685100'], limite: ruim });
+    assert.equal(rListar.isError, true, `listar deve rejeitar limite=${JSON.stringify(ruim)}`);
+  }
+  assert.equal((await chamar(app, 'contar_estabelecimentos', { uf: 'MG', cnae: ['4685100'], limite: 100 })).isError, undefined);
+  assert.equal((await chamar(app, 'listar_estabelecimentos', { uf: 'MG', cnae: ['4685100'], limite: 100 })).isError, undefined);
+
+  // pagina inválida em listar_estabelecimentos
+  for (const ruim of [0, -2, 1.5, 10001, '1', {}, true]) {
+    const r = await chamar(app, 'listar_estabelecimentos', { uf: 'MG', cnae: ['4685100'], pagina: ruim });
+    assert.equal(r.isError, true, `listar deve rejeitar pagina=${JSON.stringify(ruim)}`);
+  }
+
+  // NaN / Infinity direto no validador
+  assert.throws(() => validar({ type: 'integer', minimum: 1, maximum: 100 }, Number.NaN, 'limite'), ErroEntrada);
+  assert.throws(() => validar({ type: 'integer', minimum: 1, maximum: 100 }, Number.POSITIVE_INFINITY, 'limite'), ErroEntrada);
+
+  // tipo desconhecido deve falhar fechado
+  assert.throws(() => validar({ type: 'desconhecido' }, 'x', 'campo'), ErroEntrada);
+  assert.throws(() => validar({ type: 'number' }, 1, 'campo'), ErroEntrada);
+  assert.throws(() => validar({}, 'x', 'campo'), ErroEntrada);
+
+  // texto acima do teto em buscar_cnae (MCP e REST)
+  const textoGrande = 'a'.repeat(201);
+  assert.equal((await chamar(app, 'buscar_cnae', { texto: textoGrande })).isError, true);
+  const restTexto = await app.fetch(new Request(`https://transformai.app.br/api/v1/cnpj/cnaes?texto=${textoGrande}`));
+  assert.equal(restTexto.status, 400);
+  const textoLimite = 'a'.repeat(200);
+  assert.equal((await chamar(app, 'buscar_cnae', { texto: textoLimite })).isError, undefined);
+
+  // chaves de protótipo (constructor, toString, __proto__) rejeitadas
+  for (const chave of ['constructor', 'toString', '__proto__']) {
+    const payload = JSON.parse(`{"uf":"MG","cnae":["4685100"],"${chave}":"x"}`);
+    const rMcp = await chamar(app, 'contar_estabelecimentos', payload);
+    assert.equal(rMcp.isError, true, `MCP deve rejeitar chave de protótipo "${chave}"`);
+    const rRest = await app.fetch(new Request('https://transformai.app.br/api/v1/cnpj/contagem', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: `{"uf":"MG","cnae":["4685100"],"${chave}":"x"}`,
+    }));
+    assert.equal(rRest.status, 400, `REST deve rejeitar chave de protótipo "${chave}"`);
+  }
+});
+
+test('teto de corpo: MCP e REST rejeitam requisição acima do limite com 413', async () => {
+  const app = criarApp({ leitor: leitorFalso() });
+  const grande = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping', params: { pad: 'x'.repeat(LIMITE_CORPO_BYTES + 64) } });
+
+  const rMcp = await app.fetch(new Request('https://transformai.app.br/mcp/cnpj', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: grande,
+  }));
+  assert.equal(rMcp.status, 413);
+  const corpoMcp = await rMcp.json();
+  assert.equal(corpoMcp.error.code, -32600);
+
+  const rMcpHeader = await app.fetch(new Request('https://transformai.app.br/mcp/cnpj', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Content-Length': String(LIMITE_CORPO_BYTES + 1) },
+    body: '{}',
+  }));
+  assert.equal(rMcpHeader.status, 413);
+
+  const restGrande = JSON.stringify({ uf: 'MG', cnae: ['4685100'], extra: 'x'.repeat(LIMITE_CORPO_BYTES + 64) });
+  const rRest = await app.fetch(new Request('https://transformai.app.br/api/v1/cnpj/contagem', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: restGrande,
+  }));
+  assert.equal(rRest.status, 413);
+  assert.match((await rRest.json()).erro, /limite/);
+});
+
+test('deduplicação: CNAEs repetidos não dobram contagem nem listagem', async () => {
+  const leitor = leitorFalso();
+  const app = criarApp({ leitor });
+
+  const contagem = (await chamar(app, 'contar_estabelecimentos', { uf: 'MG', cnae: ['4685100', '4685100', '4685100'] })).structuredContent;
+  assert.equal(contagem.total, 153);
+  assert.equal(leitor.chamadas.filter((c) => c[0] === 'contagem').length, 1, 'bloco lido uma única vez');
+
+  const contagemSec = (await chamar(app, 'contar_estabelecimentos', { uf: 'MG', cnae: ['4685100', '4685100'], cnae_secundario: true })).structuredContent;
+  assert.equal(contagemSec.total, 175);
+  assert.deepEqual(contagemSec.observacoes, [], 'sem aviso falso de múltiplas atividades após deduplicação');
+
+  const lista = (await chamar(app, 'listar_estabelecimentos', { uf: 'MG', cnae: ['4685100', '4685100'], limite: 10, pagina: 1 })).structuredContent;
+  assert.equal(lista.total, 153);
+  assert.equal(lista.estabelecimentos.length, 10);
 });

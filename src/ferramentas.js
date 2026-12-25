@@ -64,7 +64,8 @@ const executores = {
 
     const grupos = new Map();
     const soma = (k, n) => grupos.set(k, (grupos.get(k) ?? 0) + n);
-    for (const cnae of args.cnae) {
+    const cnaes = [...new Set(args.cnae)];
+    for (const cnae of cnaes) {
       const faixa = indice.cnae[cnae];
       if (!faixa) continue; // atividade sem estabelecimentos nesta UF
       const b = await leitor.blocoContagem(versao, uf, faixa);
@@ -89,7 +90,7 @@ const executores = {
     }
     const total = [...grupos.values()].reduce((a, b) => a + b, 0);
     const observacoes = [];
-    if (args.cnae_secundario && args.cnae.length > 1) observacoes.push('Com atividade secundária e várias atividades, um estabelecimento pode ser contado em mais de uma delas.');
+    if (args.cnae_secundario && cnaes.length > 1) observacoes.push('Com atividade secundária e várias atividades, um estabelecimento pode ser contado em mais de uma delas.');
     let agrupamento = {};
     if (agrupar) {
       const n = completo(args) ? lista.length : (args.limite ?? LIMITE_RESUMO);
@@ -119,7 +120,8 @@ const executores = {
 
     // Sequência virtual de páginas físicas (≤100 linhas), na ordem atividade → município.
     const sequencia = [];
-    for (const cnae of args.cnae) {
+    const cnaes = [...new Set(args.cnae)];
+    for (const cnae of cnaes) {
       const faixa = indice.cnae[cnae];
       if (!faixa) continue;
       const ic = await leitor.indiceListaCnae(versao, uf, faixa);

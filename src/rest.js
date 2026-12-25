@@ -1,6 +1,7 @@
 // API REST com as mesmas ferramentas do MCP, descrita em OpenAPI 3.1 (openapi.json, servido em /api/v1/cnpj/openapi.json).
 import openapi from '../openapi.json' with { type: 'json' };
 import { executar } from './ferramentas.js';
+import { ErroCorpoGrande, lerJsonComLimite } from './http.js';
 import { CORS } from './mcp.js';
 
 const BASE = '/api/v1/cnpj';
@@ -34,8 +35,9 @@ export async function tratarRest(req, contexto) {
     args = Object.fromEntries(Object.entries(deUrl(url)).filter(([, v]) => v !== undefined));
   } else {
     try {
-      args = await req.json();
-    } catch {
+      args = await lerJsonComLimite(req);
+    } catch (erro) {
+      if (erro instanceof ErroCorpoGrande) return json({ erro: erro.message }, 413);
       return json({ erro: 'Corpo JSON inválido.' }, 400);
     }
   }

@@ -2,19 +2,23 @@
 import { ErroEntrada } from './erros.js';
 
 export function validar(esquema, valor, caminho = 'entrada') {
+  if (!esquema || typeof esquema !== 'object') {
+    throw new ErroEntrada(`Esquema inválido em "${caminho}".`);
+  }
   if (esquema.type === 'object') {
     if (valor === undefined || valor === null) valor = {};
     if (typeof valor !== 'object' || Array.isArray(valor)) throw new ErroEntrada(`${caminho} deve ser um objeto.`);
+    const props = esquema.properties ?? {};
     for (const campo of esquema.required ?? []) {
-      if (valor[campo] === undefined) throw new ErroEntrada(`Falta o campo obrigatório "${campo}".`);
+      if (!Object.hasOwn(valor, campo) || valor[campo] === undefined) throw new ErroEntrada(`Falta o campo obrigatório "${campo}".`);
     }
     if (esquema.additionalProperties === false) {
       for (const campo of Object.keys(valor)) {
-        if (!(campo in (esquema.properties ?? {}))) throw new ErroEntrada(`Campo desconhecido: "${campo}".`);
+        if (!Object.hasOwn(props, campo)) throw new ErroEntrada(`Campo desconhecido: "${campo}".`);
       }
     }
-    for (const [campo, sub] of Object.entries(esquema.properties ?? {})) {
-      if (valor[campo] !== undefined) validar(sub, valor[campo], campo);
+    for (const [campo, sub] of Object.entries(props)) {
+      if (Object.hasOwn(valor, campo) && valor[campo] !== undefined) validar(sub, valor[campo], campo);
     }
     return valor;
   }
@@ -33,9 +37,15 @@ export function validar(esquema, valor, caminho = 'entrada') {
     if (esquema.maxLength !== undefined && valor.length > esquema.maxLength) throw new ErroEntrada(`"${caminho}" muito longo.`);
     return valor;
   }
+  if (esquema.type === 'integer') {
+    if (typeof valor !== 'number' || !Number.isInteger(valor)) throw new ErroEntrada(`"${caminho}" deve ser um número inteiro.`);
+    if (esquema.minimum !== undefined && valor < esquema.minimum) throw new ErroEntrada(`"${caminho}" deve ser no mínimo ${esquema.minimum}.`);
+    if (esquema.maximum !== undefined && valor > esquema.maximum) throw new ErroEntrada(`"${caminho}" deve ser no máximo ${esquema.maximum}.`);
+    return valor;
+  }
   if (esquema.type === 'boolean') {
     if (typeof valor !== 'boolean') throw new ErroEntrada(`"${caminho}" deve ser true ou false.`);
     return valor;
   }
-  return valor;
+  throw new ErroEntrada(`Tipo de esquema não suportado em "${caminho}": ${String(esquema.type)}.`);
 }
