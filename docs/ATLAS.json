@@ -1,0 +1,2375 @@
+{
+  "meta": {
+    "schema": "transformai-atlas/1.0",
+    "repositorio": "transformAI-app-br/mcp-cnpj",
+    "nome_servico": "transformai-mcp-cnpj",
+    "titulo": "cnpj @ transformAI.app.br",
+    "versao_pacote": "0.2.0",
+    "sha_base": "7a311758b92403d32b1c00c3856c5e6999517756",
+    "card": "#1727",
+    "idioma": "pt-BR",
+    "padrao_redacao": "PTS-transformAI (ASD-STE100), sem antropomorfização (D-0031)",
+    "sem_navegador_ci": "D-0067 (apenas npm test sem rede)"
+  },
+  "visao_geral": {
+    "resumo": "Cloudflare Worker público, somente leitura e sem estado que expõe os dados abertos do CNPJ da Receita Federal via MCP (Streamable HTTP) e API REST (OpenAPI 3.1).",
+    "worker": {
+      "nome": "transformai-mcp-cnpj",
+      "entrypoint": "src/index.js",
+      "compatibility_date": "2026-10-23",
+      "workers_dev": false,
+      "preview_urls": false,
+      "observability_enabled": true,
+      "rotas_cloudflare": [
+        {
+          "pattern": "transformai.app.br/mcp/cnpj*",
+          "zone_name": "transformai.app.br"
+        },
+        {
+          "pattern": "transformai.app.br/api/v1/cnpj*",
+          "zone_name": "transformai.app.br"
+        }
+      ]
+    },
+    "invariantes": [
+      "Todas as 5 ferramentas são somente leitura (readOnlyHint: true, openWorldHint: false em ferramentas.json).",
+      "Toda resposta de consulta retorna procedência com fonte, versão da publicação da Receita e data do processamento (src/ferramentas.js:23-29, README.md:3).",
+      "Descoberta progressiva: detalhe \"resumo\" é o padrão (limite 10, restante somado em \"outros\", procedência em uma linha com registro_completo); detalhe \"completo\" retorna todos os grupos e arquivos com SHA-256 sem alterar o total (src/ferramentas.js:11-29,94-101, README.md:41-46).",
+      "Privacidade: sem dados de sócios, endereços ou contatos; CPF em razão social de titular único vem mascarado (README.md:68-70, src/mcp.js:15, src/ferramentas.js:152).",
+      "CNPJ é sempre tratado como texto e aceita formato numérico ou alfanumérico de 12 caracteres [0-9A-Z] mais 2 dígitos verificadores (README.md:71, src/ferramentas.js:158-159).",
+      "Agrupamento por porte ou ano_inicio só é aceito para a UF inteira e atividade principal, sem municipio_ibge nem cnae_secundario (src/ferramentas.js:58-60).",
+      "Worker sem estado, sem autenticação, sem segredos, sem bancos D1/KV/R2 e sem stream SSE (wrangler.jsonc:1-2, src/mcp.js:1-2, README.md:9).",
+      "GET /api/v1/cnpj/openapi.json responde com Cache-Control: private, no-cache (src/rest.js:23, PR #4 / card #1130)."
+    ],
+    "restricoes": [
+      "A lista de estabelecimentos cobre apenas estabelecimentos ativos pela atividade principal (ferramentas.json:128, src/ferramentas.js:152).",
+      "Lotes JSON-RPC são rejeitados com código -32600 (src/mcp.js:67).",
+      "GET /mcp/cnpj sem Accept: text/html responde 405 porque o servidor não abre stream SSE (src/mcp.js:2,54-57).",
+      "Depende da disponibilidade pública do dataset huggingface.co/datasets/transformai/cnpj com suporte a HTTP Range (src/dados.js:34-40).",
+      "Orçamento operacional alvo: plano gratuito do Cloudflare Workers com 10 ms de CPU por chamada (README.md:81)."
+    ],
+    "observacoes_codigo_auditavel": [
+      "README.md:7 informa \"No ar, versão 0.1.0.\", enquanto package.json:3, server.json:5, openapi.json:5, scripts/gerar-openapi.mjs:15 e src/mcp.js:9 declaram versão 0.2.0.",
+      "src/dados.js:7 envia User-Agent transformai-mcp-cnpj/0.1 (+https://transformai.app.br/).",
+      "src/validacao.js:4-41 valida object, array, string e boolean, mas não valida type \"integer\", minimum nem maximum declarados para limite e pagina em ferramentas.json.",
+      "src/index.js:13 instancia criarLeitor() a cada requisição quando deps.leitor não é injetado; assim, o Map memoria em src/dados.js:18 vive apenas durante uma requisição, enquanto caches.default persiste no edge.",
+      "src/ferramentas.js:66-79 e 122-133 iteram sobre args.cnae sem deduplicar códigos repetidos."
+    ]
+  },
+  "rotas_e_apis": {
+    "worker_rotas": [
+      {
+        "caminho": "/mcp/cnpj e /mcp/cnpj/",
+        "destino": "src/mcp.js:tratarMcp",
+        "origem": "src/index.js:15"
+      },
+      {
+        "caminho": "/api/v1/cnpj*",
+        "destino": "src/rest.js:tratarRest",
+        "origem": "src/index.js:16"
+      },
+      {
+        "caminho": "demais caminhos",
+        "destino": "404 texto \"Não encontrado\"",
+        "origem": "src/index.js:17"
+      }
+    ],
+    "mcp_protocolo": {
+      "endpoint": "https://transformai.app.br/mcp/cnpj",
+      "transporte": "Streamable HTTP sem estado (JSON-RPC 2.0)",
+      "versoes_suportadas": [
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26"
+      ],
+      "metodos_http": [
+        {
+          "metodo": "OPTIONS",
+          "status": 204,
+          "comportamento": "Responde preflight CORS sem corpo (src/mcp.js:53)."
+        },
+        {
+          "metodo": "GET",
+          "status": "302 ou 405",
+          "comportamento": "Redireciona (302) para https://github.com/transformAI-app-br/mcp-cnpj quando Accept inclui text/html; retorna 405 sem stream caso contrário (src/mcp.js:54-58)."
+        },
+        {
+          "metodo": "POST",
+          "status": "200 ou 202",
+          "comportamento": "Processa mensagem JSON-RPC 2.0; retorna 202 para notificações sem id e respostas do cliente sem method; retorna 200 com resultado ou objeto error JSON-RPC (src/mcp.js:61-81)."
+        },
+        {
+          "metodo": "outros",
+          "status": 405,
+          "comportamento": "Retorna 405 com Allow: POST, OPTIONS (src/mcp.js:59)."
+        }
+      ],
+      "metodos_jsonrpc": [
+        {
+          "metodo": "initialize",
+          "retorno": "protocolVersion negociada, capabilities.tools.listChanged=false, serverInfo e instructions (src/mcp.js:34-37)."
+        },
+        {
+          "metodo": "ping",
+          "retorno": "objeto vazio {} (src/mcp.js:38-39)."
+        },
+        {
+          "metodo": "tools/list",
+          "retorno": "{ tools: definicoes } com as 5 ferramentas de ferramentas.json (src/mcp.js:40-41)."
+        },
+        {
+          "metodo": "tools/call",
+          "retorno": "content[0].text (JSON compacto) e structuredContent; em erro de entrada/fonte retorna content[0].text e isError: true (src/mcp.js:42-46)."
+        }
+      ],
+      "codigos_erro_jsonrpc": [
+        {
+          "codigo": -32700,
+          "causa": "JSON inválido no corpo do POST (src/mcp.js:65)."
+        },
+        {
+          "codigo": -32600,
+          "causa": "Lote JSON-RPC (array) ou envelope JSON-RPC 2.0 inválido (src/mcp.js:67,71)."
+        },
+        {
+          "codigo": -32601,
+          "causa": "Método JSON-RPC não suportado (src/mcp.js:48)."
+        },
+        {
+          "codigo": -32603,
+          "causa": "Erro interno não tratado durante responder() (src/mcp.js:80)."
+        }
+      ]
+    },
+    "rest_endpoints": [
+      {
+        "metodo": "OPTIONS",
+        "caminho": "/api/v1/cnpj*",
+        "status": 204,
+        "ferramenta": null,
+        "origem": "src/rest.js:20",
+        "comportamento": "Preflight CORS."
+      },
+      {
+        "metodo": "GET",
+        "caminho": "/api/v1/cnpj e /api/v1/cnpj/",
+        "status": 302,
+        "ferramenta": null,
+        "origem": "src/rest.js:24",
+        "comportamento": "Redireciona para https://transformai.app.br/api/#cnpj."
+      },
+      {
+        "metodo": "GET",
+        "caminho": "/api/v1/cnpj/openapi.json",
+        "status": 200,
+        "ferramenta": null,
+        "origem": "src/rest.js:23",
+        "comportamento": "Retorna openapi.json com Cache-Control: private, no-cache."
+      },
+      {
+        "metodo": "GET",
+        "caminho": "/api/v1/cnpj/cnaes",
+        "status": "200|400|502",
+        "ferramenta": "buscar_cnae",
+        "origem": "src/rest.js:9",
+        "comportamento": "Recebe query texto (obrigatório) e detalhe (opcional)."
+      },
+      {
+        "metodo": "GET",
+        "caminho": "/api/v1/cnpj/procedencia",
+        "status": "200|400|502",
+        "ferramenta": "procedencia",
+        "origem": "src/rest.js:10",
+        "comportamento": "Recebe query versao e detalhe (opcionais)."
+      },
+      {
+        "metodo": "POST",
+        "caminho": "/api/v1/cnpj/contagem",
+        "status": "200|400|502",
+        "ferramenta": "contar_estabelecimentos",
+        "origem": "src/rest.js:11",
+        "comportamento": "Recebe JSON no corpo conforme inputSchema de contar_estabelecimentos."
+      },
+      {
+        "metodo": "POST",
+        "caminho": "/api/v1/cnpj/estabelecimentos",
+        "status": "200|400|502",
+        "ferramenta": "listar_estabelecimentos",
+        "origem": "src/rest.js:12",
+        "comportamento": "Recebe JSON no corpo conforme inputSchema de listar_estabelecimentos."
+      },
+      {
+        "metodo": "GET",
+        "caminho": "/api/v1/cnpj/{cnpj}",
+        "status": "200|400|502",
+        "ferramenta": "consultar_cnpj",
+        "origem": "src/rest.js:27-28",
+        "comportamento": "Recebe CNPJ de 14..18 chars [0-9A-Za-z./-] (excluindo subcaminhos reservados) e query versao/detalhe."
+      },
+      {
+        "metodo": "outros",
+        "caminho": "/api/v1/cnpj/*",
+        "status": 404,
+        "ferramenta": null,
+        "origem": "src/rest.js:29",
+        "comportamento": "Retorna 404 JSON indicando /api/v1/cnpj/openapi.json."
+      }
+    ],
+    "ferramentas_mcp": [
+      {
+        "nome": "buscar_cnae",
+        "rest": "GET /api/v1/cnpj/cnaes",
+        "definicao": "ferramentas.json:2-32",
+        "implementacao": "src/ferramentas.js:32-50",
+        "leitura_apenas": true
+      },
+      {
+        "nome": "contar_estabelecimentos",
+        "rest": "POST /api/v1/cnpj/contagem",
+        "definicao": "ferramentas.json:33-115",
+        "implementacao": "src/ferramentas.js:52-110",
+        "leitura_apenas": true
+      },
+      {
+        "nome": "listar_estabelecimentos",
+        "rest": "POST /api/v1/cnpj/estabelecimentos",
+        "definicao": "ferramentas.json:116-178",
+        "implementacao": "src/ferramentas.js:112-155",
+        "leitura_apenas": true
+      },
+      {
+        "nome": "consultar_cnpj",
+        "rest": "GET /api/v1/cnpj/{cnpj}",
+        "definicao": "ferramentas.json:179-215",
+        "implementacao": "src/ferramentas.js:157-168",
+        "leitura_apenas": true
+      },
+      {
+        "nome": "procedencia",
+        "rest": "GET /api/v1/cnpj/procedencia",
+        "definicao": "ferramentas.json:216-243",
+        "implementacao": "src/ferramentas.js:170-191",
+        "leitura_apenas": true
+      }
+    ]
+  },
+  "dados_e_infraestrutura": {
+    "dataset_externo": {
+      "url_conjunto": "https://huggingface.co/datasets/transformai/cnpj",
+      "url_base_servir": "https://huggingface.co/datasets/transformai/cnpj/resolve/main/servir",
+      "origem_codigo": "src/dados.js:5-6",
+      "protocolo": "HTTPS GET com User-Agent e cabeçalho Range: bytes=inicio-(inicio+tamanho-1) para blocos binários gzip",
+      "processamento_externo": "Processamento mensal privado no GitHub Actions com DuckDB (fora deste repositório, documentado em README.md:77-80)."
+    },
+    "artefatos_lidos": [
+      {
+        "caminho": "atual.json",
+        "formato": "JSON",
+        "leitura_parcial": false,
+        "ttl_segundos": 600,
+        "cache_memoria": false,
+        "metodo": "versaoAtual (src/dados.js:62-66)"
+      },
+      {
+        "caminho": "{v}/procedencia.json",
+        "formato": "JSON",
+        "leitura_parcial": false,
+        "ttl_segundos": 604800,
+        "cache_memoria": true,
+        "metodo": "procedencia (src/dados.js:67)"
+      },
+      {
+        "caminho": "{v}/cnaes.json",
+        "formato": "JSON",
+        "leitura_parcial": false,
+        "ttl_segundos": 604800,
+        "cache_memoria": true,
+        "metodo": "cnaes (src/dados.js:68)"
+      },
+      {
+        "caminho": "{v}/municipios.json",
+        "formato": "JSON",
+        "leitura_parcial": false,
+        "ttl_segundos": 604800,
+        "cache_memoria": true,
+        "metodo": "municipios (src/dados.js:69)"
+      },
+      {
+        "caminho": "{v}/contagem/{uf}.json",
+        "formato": "JSON",
+        "leitura_parcial": false,
+        "ttl_segundos": 604800,
+        "cache_memoria": true,
+        "metodo": "indiceContagem (src/dados.js:70)"
+      },
+      {
+        "caminho": "{v}/contagem/{uf}.bin",
+        "formato": "gzip JSON",
+        "leitura_parcial": true,
+        "ttl_segundos": 604800,
+        "cache_memoria": false,
+        "metodo": "blocoContagem (src/dados.js:71)"
+      },
+      {
+        "caminho": "{v}/lista/{uf}.json",
+        "formato": "JSON",
+        "leitura_parcial": false,
+        "ttl_segundos": 604800,
+        "cache_memoria": true,
+        "metodo": "indiceLista (src/dados.js:72)"
+      },
+      {
+        "caminho": "{v}/lista/{uf}.idx.bin",
+        "formato": "gzip JSON",
+        "leitura_parcial": true,
+        "ttl_segundos": 604800,
+        "cache_memoria": false,
+        "metodo": "indiceListaCnae (src/dados.js:73)"
+      },
+      {
+        "caminho": "{v}/lista/{uf}.bin",
+        "formato": "gzip JSON",
+        "leitura_parcial": true,
+        "ttl_segundos": 604800,
+        "cache_memoria": false,
+        "metodo": "paginaLista (src/dados.js:74)"
+      },
+      {
+        "caminho": "{v}/cnpj/{p3}.json",
+        "formato": "JSON",
+        "leitura_parcial": false,
+        "ttl_segundos": 604800,
+        "cache_memoria": true,
+        "metodo": "indiceCnpj (src/dados.js:75)"
+      },
+      {
+        "caminho": "{v}/cnpj/{p3}.bin",
+        "formato": "gzip JSON",
+        "leitura_parcial": true,
+        "ttl_segundos": 604800,
+        "cache_memoria": false,
+        "metodo": "blocoCnpj (src/dados.js:76)"
+      }
+    ],
+    "cache_cloudflare": {
+      "api": "caches.default (passado em src/index.js:13)",
+      "chave_sintetica": "https://cache.transformai.app.br/cnpj/{caminho}[?r={offset}-{length}] (src/dados.js:22)",
+      "politica": "Cache-Control: public, max-age=604800 (7 dias) para fatias imutáveis; max-age=600 (10 min) para atual.json (src/dados.js:20,41,63)"
+    },
+    "variaveis_ambiente": [],
+    "segredos": [],
+    "bancos_de_dados": [],
+    "bindings_cloudflare": [],
+    "ausencia_segredos_e_bancos": "Confirmada em wrangler.jsonc:1-14 e em todos os módulos src/*.js: sem D1, KV, R2, Durable Objects, Queues, vars ou secrets."
+  },
+  "scripts_e_workflows": {
+    "scripts_npm": [
+      {
+        "nome": "openapi",
+        "comando": "node scripts/gerar-openapi.mjs",
+        "origem": "package.json:9",
+        "finalidade": "Regenera openapi.json a partir de ferramentas.json."
+      },
+      {
+        "nome": "test",
+        "comando": "node --test test/unidade.test.js",
+        "origem": "package.json:10",
+        "finalidade": "Executa os 7 testes unitários sem rede (usado na CI local)."
+      },
+      {
+        "nome": "test:ao-vivo",
+        "comando": "node --test test/ao-vivo.test.js",
+        "origem": "package.json:11",
+        "finalidade": "Executa os 4 testes integrados contra as fatias publicadas no Hugging Face (requer rede; não rodar na CI local)."
+      },
+      {
+        "nome": "deploy",
+        "comando": "node scripts/gerar-openapi.mjs && npx --yes wrangler@4.166.0 deploy",
+        "origem": "package.json:12",
+        "finalidade": "Regenera openapi.json e publica o Worker com Wrangler 4.166.0."
+      }
+    ],
+    "workflows_ci": [],
+    "observacao_workflows": "Nenhum arquivo em .github/workflows/ neste repositório; o processamento mensal do CNPJ ocorre em repositório privado no GitHub Actions (README.md:77)."
+  },
+  "inventario_arquivos": [
+    {
+      "arquivo": ".gitignore",
+      "linhas": "1-2",
+      "papel": "configuracao_git",
+      "metricas": {
+        "linhas_lf": 2,
+        "bytes_lf": 25,
+        "code_points": 25,
+        "unidades_utf16": 25
+      },
+      "entradas": [
+        "regras de exclusão do Git"
+      ],
+      "saidas": [
+        "ignora node_modules/ e .wrangler/ no versionamento"
+      ],
+      "dependencias": [],
+      "o_que_faz": "Impede o versionamento das pastas de dependências locais (node_modules/) e de estado do Wrangler (.wrangler/).",
+      "por_que": "motivo não registrado (introduzido no commit 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5 ao colocar o Worker no ar).",
+      "componentes": [
+        {
+          "nome": "regras_ignore",
+          "tipo": "config",
+          "linhas": "1-2",
+          "entradas": [
+            "caminhos do repositório local"
+          ],
+          "saidas": [
+            "exclusão de node_modules/ e .wrangler/"
+          ],
+          "dependencias": [],
+          "o_que_faz": "Declara exclusão dos diretórios node_modules/ (linha 1) e .wrangler/ (linha 2).",
+          "por_que": "motivo não registrado"
+        }
+      ]
+    },
+    {
+      "arquivo": "LICENSE",
+      "linhas": "1-202",
+      "papel": "licenca",
+      "metricas": {
+        "linhas_lf": 202,
+        "bytes_lf": 11342,
+        "code_points": 11342,
+        "unidades_utf16": 11342
+      },
+      "entradas": [],
+      "saidas": [
+        "texto integral da licença Apache-2.0 com aviso Copyright 2026 transformAI"
+      ],
+      "dependencias": [],
+      "o_que_faz": "Define os termos da licença Apache License Version 2.0 aplicados ao código-fonte do repositório.",
+      "por_que": "Licenciar o código sob Apache-2.0, com titularidade atualizada para transformAI (commit ac742386a3b6e9f49f85fe367f2886333a56a099; marca atualizada no commit 1c934095e952bff499343941295648a02aa58cf3, PR #2; citado em README.md:106 e package.json:7).",
+      "componentes": [
+        {
+          "nome": "texto_apache_2_0",
+          "tipo": "documento",
+          "linhas": "1-188",
+          "entradas": [],
+          "saidas": [
+            "cláusulas 1 a 9 e apêndice da licença Apache-2.0"
+          ],
+          "dependencias": [],
+          "o_que_faz": "Registra os termos padrão da licença Apache 2.0.",
+          "por_que": "Commit ac742386a3b6e9f49f85fe367f2886333a56a099 e package.json:7."
+        },
+        {
+          "nome": "aviso_copyright",
+          "tipo": "documento",
+          "linhas": "189-202",
+          "entradas": [],
+          "saidas": [
+            "declaração Copyright 2026 transformAI"
+          ],
+          "dependencias": [],
+          "o_que_faz": "Declara a titularidade de direitos autorais de 2026 para transformAI sob Apache-2.0.",
+          "por_que": "Commit 1c934095e952bff499343941295648a02aa58cf3 (PR #2)."
+        }
+      ]
+    },
+    {
+      "arquivo": "README.md",
+      "linhas": "1-106",
+      "papel": "documentacao",
+      "metricas": {
+        "linhas_lf": 106,
+        "bytes_lf": 5655,
+        "code_points": 5561,
+        "unidades_utf16": 5561
+      },
+      "entradas": [],
+      "saidas": [
+        "documentação pública do serviço MCP e da API REST do CNPJ"
+      ],
+      "dependencias": [
+        "openapi.json",
+        "server.json",
+        "ferramentas.json",
+        "LICENSE"
+      ],
+      "o_que_faz": "Documenta endpoints, conexão MCP, tabela de ferramentas, descoberta progressiva, regras de privacidade, arquitetura em duas etapas (processamento mensal + Worker), estrutura de pastas, comandos npm, publicação no registro oficial MCP e licença.",
+      "por_que": "Orientar clientes MCP e desenvolvedores sobre o uso, a procedência e o funcionamento do serviço (commits 64f4b9b47ca244db723ea2c1226c6d2423126967, ac742386a3b6e9f49f85fe367f2886333a56a099, 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5, 9b532fd12a324d161dab45d0db80270aa0f9bebc e 1c934095e952bff499343941295648a02aa58cf3).",
+      "componentes": [
+        {
+          "nome": "cabecalho_e_enderecos",
+          "tipo": "secao_doc",
+          "linhas": "1-14",
+          "entradas": [],
+          "saidas": [
+            "resumo do serviço, aviso de ausência de vínculo com a Receita e links principais"
+          ],
+          "dependencias": [
+            "openapi.json",
+            "server.json",
+            "ferramentas.json"
+          ],
+          "o_que_faz": "Apresenta o servidor MCP, endereços públicos (/mcp/cnpj e /api/v1/cnpj), dataset no Hugging Face e registro br.app.transformai/cnpj. Nota factual: linha 7 ainda exibe versão 0.1.0.",
+          "por_que": "Commits 64f4b9b47ca244db723ea2c1226c6d2423126967, 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5 e 1c934095e952bff499343941295648a02aa58cf3."
+        },
+        {
+          "nome": "conectar",
+          "tipo": "secao_doc",
+          "linhas": "15-26",
+          "entradas": [],
+          "saidas": [
+            "comandos e instruções de conexão Streamable HTTP"
+          ],
+          "dependencias": [],
+          "o_que_faz": "Mostra como conectar Claude Code, Claude app/web e outros clientes MCP ao endpoint https://transformai.app.br/mcp/cnpj.",
+          "por_que": "Commit 64f4b9b47ca244db723ea2c1226c6d2423126967."
+        },
+        {
+          "nome": "ferramentas_e_descoberta_progressiva",
+          "tipo": "secao_doc",
+          "linhas": "27-64",
+          "entradas": [],
+          "saidas": [
+            "tabela MCP/REST e exemplo JSON de resposta resumida"
+          ],
+          "dependencias": [
+            "ferramentas.json"
+          ],
+          "o_que_faz": "Lista as cinco ferramentas de leitura com seus equivalentes REST e exemplifica o modo resumo vs completo (1,3 KB vs 25 KB).",
+          "por_que": "Explicar descoberta progressiva para não encher o contexto do cliente MCP (README.md:41 e commit 9b532fd12a324d161dab45d0db80270aa0f9bebc, PR #1)."
+        },
+        {
+          "nome": "dados_e_privacidade",
+          "tipo": "secao_doc",
+          "linhas": "66-74",
+          "entradas": [],
+          "saidas": [
+            "regras de escopo cadastral, exclusão de sócios, máscara de CPF e CNPJ alfanumérico"
+          ],
+          "dependencias": [],
+          "o_que_faz": "Documenta quais campos públicos existem, exclusão de sócios, mascaramento de CPF, tratamento textual de CNPJ alfanumérico, conversão para código IBGE e parâmetro versao.",
+          "por_que": "Commit 64f4b9b47ca244db723ea2c1226c6d2423126967 e 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5."
+        },
+        {
+          "nome": "como_funciona_registro_e_licenca",
+          "tipo": "secao_doc",
+          "linhas": "75-106",
+          "entradas": [],
+          "saidas": [
+            "arquitetura, mapa de arquivos, comandos npm, passos do registro MCP e licença"
+          ],
+          "dependencias": [
+            "LICENSE"
+          ],
+          "o_que_faz": "Descreve o pipeline mensal privado no GitHub Actions, o Worker com HTTP Range e cache (plano gratuito de 10 ms CPU), os comandos npm test / test:ao-vivo / deploy, validação/publicação no registro MCP e licença Apache-2.0.",
+          "por_que": "Commits 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5 e ac742386a3b6e9f49f85fe367f2886333a56a099."
+        }
+      ]
+    },
+    {
+      "arquivo": "ferramentas.json",
+      "linhas": "1-244",
+      "papel": "contrato_ferramentas",
+      "metricas": {
+        "linhas_lf": 244,
+        "bytes_lf": 8628,
+        "code_points": 8524,
+        "unidades_utf16": 8524
+      },
+      "entradas": [],
+      "saidas": [
+        "array JSON com as 5 definições de ferramentas MCP (name, title, description, inputSchema, annotations)"
+      ],
+      "dependencias": [],
+      "o_que_faz": "Define o contrato único de entrada e metadados das 5 ferramentas somente leitura, consumido em tempo de execução por src/ferramentas.js e na geração de openapi.json por scripts/gerar-openapi.mjs.",
+      "por_que": "Garantir que a API REST e o servidor MCP compartilhem exatamente as mesmas definições de ferramentas (scripts/gerar-openapi.mjs:1, README.md:89).",
+      "componentes": [
+        {
+          "nome": "buscar_cnae",
+          "tipo": "definicao_ferramenta",
+          "linhas": "2-32",
+          "entradas": [
+            "texto (string, minLength 3, obrigatório)",
+            "detalhe (resumo|completo, opcional)"
+          ],
+          "saidas": [
+            "definição MCP com readOnlyHint: true, openWorldHint: false"
+          ],
+          "dependencias": [],
+          "o_que_faz": "Declara esquema de busca de códigos CNAE por texto descritivo ou prefixo numérico.",
+          "por_que": "Permitir localizar códigos CNAE antes de contar ou listar (src/mcp.js:14; commit 64f4b9b47ca244db723ea2c1226c6d2423126967 e PR #1)."
+        },
+        {
+          "nome": "contar_estabelecimentos",
+          "tipo": "definicao_ferramenta",
+          "linhas": "33-115",
+          "entradas": [
+            "uf (^[A-Za-z]{2}$, obrigatório)",
+            "cnae (array 1..50 de ^[0-9]{7}$, obrigatório)",
+            "municipio_ibge (^[0-9]{7}$)",
+            "cnae_secundario (boolean)",
+            "situacao (enum)",
+            "agrupar_por (enum)",
+            "limite (integer 1..1000)",
+            "detalhe (resumo|completo)",
+            "versao (AAAA-MM[-amostra])"
+          ],
+          "saidas": [
+            "definição MCP com readOnlyHint: true, openWorldHint: false"
+          ],
+          "dependencias": [],
+          "o_que_faz": "Declara esquema de contagem agregada de estabelecimentos por UF, CNAE, município, situação e agrupamento opcional.",
+          "por_que": "Commits 64f4b9b47ca244db723ea2c1226c6d2423126967, 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5 e 9b532fd12a324d161dab45d0db80270aa0f9bebc (PR #1)."
+        },
+        {
+          "nome": "listar_estabelecimentos",
+          "tipo": "definicao_ferramenta",
+          "linhas": "116-178",
+          "entradas": [
+            "uf (obrigatório)",
+            "cnae (array 1..50, obrigatório)",
+            "municipio_ibge",
+            "limite (integer 1..100)",
+            "pagina (integer >=1)",
+            "detalhe (resumo|completo)",
+            "versao"
+          ],
+          "saidas": [
+            "definição MCP com readOnlyHint: true, openWorldHint: false"
+          ],
+          "dependencias": [],
+          "o_que_faz": "Declara esquema de listagem paginada de estabelecimentos ativos pela atividade principal, sem sócios, endereços ou contatos.",
+          "por_que": "Commits 64f4b9b47ca244db723ea2c1226c6d2423126967, 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5 (removeu cnae_secundario e situacao) e 9b532fd12a324d161dab45d0db80270aa0f9bebc (PR #1)."
+        },
+        {
+          "nome": "consultar_cnpj",
+          "tipo": "definicao_ferramenta",
+          "linhas": "179-215",
+          "entradas": [
+            "cnpj (string 14..18, obrigatório)",
+            "detalhe (resumo|completo)",
+            "versao"
+          ],
+          "saidas": [
+            "definição MCP com readOnlyHint: true, openWorldHint: false"
+          ],
+          "dependencias": [],
+          "o_que_faz": "Declara esquema de consulta cadastral pública de um CNPJ numérico ou alfanumérico.",
+          "por_que": "Aceitar CNPJ numérico e alfanumérico em vigor desde julho de 2026 (ferramentas.json:197, README.md:71)."
+        },
+        {
+          "nome": "procedencia",
+          "tipo": "definicao_ferramenta",
+          "linhas": "216-243",
+          "entradas": [
+            "detalhe (resumo|completo)",
+            "versao"
+          ],
+          "saidas": [
+            "definição MCP com readOnlyHint: true, openWorldHint: false"
+          ],
+          "dependencias": [],
+          "o_que_faz": "Declara esquema de consulta da procedência da publicação da Receita, arquivos com SHA-256 e municípios sem par IBGE.",
+          "por_que": "Permitir auditoria e reprodução dos números por terceiros (README.md:3; PR #1)."
+        }
+      ]
+    },
+    {
+      "arquivo": "openapi.json",
+      "linhas": "1-693",
+      "papel": "contrato_rest_gerado",
+      "metricas": {
+        "linhas_lf": 693,
+        "bytes_lf": 22777,
+        "code_points": 22626,
+        "unidades_utf16": 22626
+      },
+      "entradas": [
+        "gerado por scripts/gerar-openapi.mjs a partir de ferramentas.json"
+      ],
+      "saidas": [
+        "especificação OpenAPI 3.1.0 servida em GET /api/v1/cnpj/openapi.json"
+      ],
+      "dependencias": [
+        "ferramentas.json",
+        "scripts/gerar-openapi.mjs"
+      ],
+      "o_que_faz": "Especifica os 6 caminhos da API REST (/cnaes, /contagem, /estabelecimentos, /{cnpj}, /procedencia, /openapi.json), respostas de erro (400, 502) e esquemas Erro, Estabelecimento e Procedencia.",
+      "por_que": "Publicar a especificação OpenAPI 3.1 da API REST sincronizada com as ferramentas MCP (scripts/gerar-openapi.mjs:1, src/rest.js:1).",
+      "componentes": [
+        {
+          "nome": "info_servers_tags",
+          "tipo": "secao_openapi",
+          "linhas": "1-33",
+          "entradas": [],
+          "saidas": [
+            "metadados OpenAPI 3.1.0, versão 0.2.0, licença Apache-2.0/CC BY 4.0, servidor https://transformai.app.br/api/v1/cnpj"
+          ],
+          "dependencias": [
+            "scripts/gerar-openapi.mjs"
+          ],
+          "o_que_faz": "Define metadados da API, especificação externa TAI-BP-001, URL base e tags Tabelas e Consultas.",
+          "por_que": "Gerado por scripts/gerar-openapi.mjs:11-23 (commits 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5, 9b532fd12a324d161dab45d0db80270aa0f9bebc, 1c934095e952bff499343941295648a02aa58cf3, 6283f7e59c8f90909e7cb93008b4d0a81201e9a7)."
+        },
+        {
+          "nome": "paths",
+          "tipo": "secao_openapi",
+          "linhas": "34-512",
+          "entradas": [
+            "esquemas de ferramentas.json"
+          ],
+          "saidas": [
+            "contratos de /cnaes (35-88), /contagem (89-240), /estabelecimentos (241-362), /{cnpj} (363-436), /procedencia (437-490), /openapi.json (491-511)"
+          ],
+          "dependencias": [
+            "ferramentas.json"
+          ],
+          "o_que_faz": "Descreve parâmetros, corpos de requisição, exemplos e respostas dos 6 endpoints REST.",
+          "por_que": "Gerado por scripts/gerar-openapi.mjs:24-38."
+        },
+        {
+          "nome": "components",
+          "tipo": "secao_openapi",
+          "linhas": "513-692",
+          "entradas": [],
+          "saidas": [
+            "responses EntradaInvalida e FonteIndisponivel (514-535) e schemas Erro, Estabelecimento e Procedencia (536-691)"
+          ],
+          "dependencias": [
+            "scripts/gerar-openapi.mjs"
+          ],
+          "o_que_faz": "Declara componentes reutilizáveis de resposta de erro e modelos de dados retornados pela API.",
+          "por_que": "Gerado por scripts/gerar-openapi.mjs:39-49."
+        }
+      ]
+    },
+    {
+      "arquivo": "package.json",
+      "linhas": "1-14",
+      "papel": "manifesto_npm",
+      "metricas": {
+        "linhas_lf": 14,
+        "bytes_lf": 507,
+        "code_points": 505,
+        "unidades_utf16": 505
+      },
+      "entradas": [],
+      "saidas": [
+        "metadados do pacote ESM transformai-mcp-cnpj (0.2.0) e 4 scripts npm"
+      ],
+      "dependencias": [
+        "scripts/gerar-openapi.mjs",
+        "test/unidade.test.js",
+        "test/ao-vivo.test.js"
+      ],
+      "o_que_faz": "Configura o projeto como módulo ES privado sob Apache-2.0, sem dependências de runtime declaradas, e define os scripts openapi, test, test:ao-vivo e deploy (com wrangler@4.166.0 via npx).",
+      "por_que": "Padronizar execução de testes, geração do OpenAPI e publicação do Worker (commit 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5; versão atualizada para 0.2.0 no commit 9b532fd12a324d161dab45d0db80270aa0f9bebc).",
+      "componentes": [
+        {
+          "nome": "metadados_e_scripts",
+          "tipo": "config",
+          "linhas": "1-14",
+          "entradas": [
+            "comandos npm run <script>"
+          ],
+          "saidas": [
+            "execução de gerar-openapi.mjs, node --test ou wrangler@4.166.0 deploy"
+          ],
+          "dependencias": [
+            "scripts/gerar-openapi.mjs",
+            "test/unidade.test.js",
+            "test/ao-vivo.test.js"
+          ],
+          "o_que_faz": "Declara name, version 0.2.0, private: true, type: module, license Apache-2.0 e os scripts openapi, test, test:ao-vivo e deploy.",
+          "por_que": "Commit 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5 e PR #1."
+        }
+      ]
+    },
+    {
+      "arquivo": "scripts/gerar-openapi.mjs",
+      "linhas": "1-52",
+      "papel": "script_build",
+      "metricas": {
+        "linhas_lf": 52,
+        "bytes_lf": 6601,
+        "code_points": 6565,
+        "unidades_utf16": 6565
+      },
+      "entradas": [
+        "../ferramentas.json"
+      ],
+      "saidas": [
+        "../openapi.json (JSON formatado com 2 espaços e LF final)",
+        "log em stdout com contagem de caminhos"
+      ],
+      "dependencias": [
+        "node:fs",
+        "../ferramentas.json"
+      ],
+      "o_que_faz": "Lê ferramentas.json, monta o objeto OpenAPI 3.1.0 com os 6 caminhos, exemplos e componentes, grava openapi.json e imprime a contagem de caminhos.",
+      "por_que": "Manter a API REST e o MCP sincronizados a partir de uma única fonte de definições (scripts/gerar-openapi.mjs:1).",
+      "componentes": [
+        {
+          "nome": "auxiliares_spec",
+          "tipo": "funcoes_e_constantes",
+          "linhas": "4-9",
+          "entradas": [
+            "../ferramentas.json"
+          ],
+          "saidas": [
+            "mapa f de ferramentas e construtores ref, ok, erros, versao, detalhe"
+          ],
+          "dependencias": [
+            "node:fs",
+            "../ferramentas.json"
+          ],
+          "o_que_faz": "Indexa ferramentas.json por nome e prepara helpers de $ref, conteúdo JSON, respostas 400/502 e parâmetros de query versao e detalhe.",
+          "por_que": "Reaproveitar esquemas de ferramentas.json na montagem do OpenAPI (scripts/gerar-openapi.mjs:1)."
+        },
+        {
+          "nome": "spec_e_escrita",
+          "tipo": "objeto_e_io",
+          "linhas": "11-52",
+          "entradas": [
+            "f",
+            "ref",
+            "ok",
+            "erros",
+            "versao",
+            "detalhe"
+          ],
+          "saidas": [
+            "arquivo ../openapi.json escrito em disco e mensagem no console"
+          ],
+          "dependencias": [
+            "node:fs"
+          ],
+          "o_que_faz": "Constrói o documento OpenAPI 3.1.0 (versão 0.2.0, 6 caminhos, responses e schemas) e sobrescreve ../openapi.json.",
+          "por_que": "Gerar openapi.json antes do deploy e sempre que ferramentas.json mudar (package.json:9,12; scripts/gerar-openapi.mjs:1)."
+        }
+      ]
+    },
+    {
+      "arquivo": "server.json",
+      "linhas": "1-17",
+      "papel": "manifesto_registro_mcp",
+      "metricas": {
+        "linhas_lf": 17,
+        "bytes_lf": 540,
+        "code_points": 536,
+        "unidades_utf16": 536
+      },
+      "entradas": [],
+      "saidas": [
+        "metadados do registro oficial MCP (br.app.transformai/cnpj)"
+      ],
+      "dependencias": [],
+      "o_que_faz": "Declara nome, título, descrição, versão 0.2.0, site, repositório GitHub e transporte remoto streamable-http em https://transformai.app.br/mcp/cnpj para validação e publicação no registro oficial MCP.",
+      "por_que": "Registrar o servidor no registro oficial MCP via mcp-publisher (README.md:12,98-102; commit 64f4b9b47ca244db723ea2c1226c6d2423126967; atualizado nos PRs #1 e #2).",
+      "componentes": [
+        {
+          "nome": "manifesto_mcp",
+          "tipo": "config",
+          "linhas": "1-17",
+          "entradas": [],
+          "saidas": [
+            "identidade br.app.transformai/cnpj e endpoint remoto streamable-http"
+          ],
+          "dependencias": [],
+          "o_que_faz": "Especifica metadados do servidor MCP para o registro oficial.",
+          "por_que": "README.md:12,98-102 e commit 64f4b9b47ca244db723ea2c1226c6d2423126967."
+        }
+      ]
+    },
+    {
+      "arquivo": "src/dados.js",
+      "linhas": "1-78",
+      "papel": "camada_dados_e_cache",
+      "metricas": {
+        "linhas_lf": 78,
+        "bytes_lf": 3528,
+        "code_points": 3515,
+        "unidades_utf16": 3515
+      },
+      "entradas": [
+        "caminhos relativos de fatias no Hugging Face",
+        "faixas [offset, length] para HTTP Range",
+        "dependências opcionais { fetch, cache }"
+      ],
+      "saidas": [
+        "constantes BASE e CONJUNTO",
+        "leitor com 11 métodos de leitura de metadados e fatias gzip"
+      ],
+      "dependencias": [
+        "./erros.js",
+        "Web Fetch API",
+        "Blob",
+        "DecompressionStream",
+        "Response",
+        "Request",
+        "TextDecoder"
+      ],
+      "o_que_faz": "Lê JSONs e blocos gzip por leitura parcial (HTTP Range) no dataset huggingface.co/datasets/transformai/cnpj (pasta servir/), com cache em memória do leitor e na Cache API do Cloudflare.",
+      "por_que": "Ler apenas a fatia necessária em cada consulta com cache para caber no plano gratuito do Cloudflare Worker (10 ms de CPU por chamada) (src/dados.js:1-2, README.md:81, wrangler.jsonc:1-2).",
+      "componentes": [
+        {
+          "nome": "constantes_dataset",
+          "tipo": "constantes",
+          "linhas": "5-7",
+          "entradas": [],
+          "saidas": [
+            "BASE (export)",
+            "CONJUNTO (export)",
+            "AGENTE (User-Agent HTTP)"
+          ],
+          "dependencias": [],
+          "o_que_faz": "Define URL base dos arquivos servidos (/resolve/main/servir), URL do dataset no Hugging Face e o cabeçalho User-Agent (transformai-mcp-cnpj/0.1).",
+          "por_que": "Centralizar endereços do dataset e identificação das requisições HTTP (src/dados.js:1; URL do User-Agent atualizada no commit 6283f7e59c8f90909e7cb93008b4d0a81201e9a7, PR #3)."
+        },
+        {
+          "nome": "gunzip",
+          "tipo": "funcao_interna",
+          "linhas": "9-12",
+          "entradas": [
+            "buffer (ArrayBuffer)"
+          ],
+          "saidas": [
+            "Promise<string> com texto UTF-8 descomprimido"
+          ],
+          "dependencias": [
+            "Blob",
+            "DecompressionStream",
+            "Response"
+          ],
+          "o_que_faz": "Descomprime um bloco gzip em texto usando DecompressionStream nativo do runtime.",
+          "por_que": "Cada fatia binária é gravada como bloco gzip dentro de um arquivo maior (src/dados.js:2)."
+        },
+        {
+          "nome": "criarLeitor",
+          "tipo": "funcao_exportada",
+          "linhas": "17-78",
+          "entradas": [
+            "{ fetch = global fetch, cache = null }"
+          ],
+          "saidas": [
+            "objeto leitor com 11 métodos (versaoAtual, procedencia, cnaes, municipios, indiceContagem, blocoContagem, indiceLista, indiceListaCnae, paginaLista, indiceCnpj, blocoCnpj)"
+          ],
+          "dependencias": [
+            "./erros.js (ErroFonte)",
+            "gunzip",
+            "Map",
+            "Request",
+            "Response",
+            "TextDecoder"
+          ],
+          "o_que_faz": "Instancia um leitor com cache em memória (Map) e cache externo opcional (Cloudflare Cache API) expondo 11 métodos tipados por artefato.",
+          "por_que": "Permitir injeção de leitor falso em testes sem rede e leitura com cache em produção (src/index.js:13, test/unidade.test.js:1)."
+        },
+        {
+          "nome": "buscar",
+          "tipo": "funcao_interna",
+          "linhas": "20-43",
+          "entradas": [
+            "caminho (string)",
+            "{ faixa = null, ttl = 604800 }"
+          ],
+          "saidas": [
+            "Promise<ArrayBuffer | null> ou lança ErroFonte"
+          ],
+          "dependencias": [
+            "fetchFn",
+            "cache",
+            "Request",
+            "Response",
+            "ErroFonte"
+          ],
+          "o_que_faz": "Consulta cache Cloudflare por chave sintética (incluindo ?r=offset-len), faz fetch com User-Agent e cabeçalho Range opcional, retorna null em 404, lança ErroFonte em erro de rede, status não-OK ou resposta sem suporte a Range, e grava no cache com Cache-Control: public, max-age=<ttl>.",
+          "por_que": "Executar leitura parcial (HTTP Range) com cache no edge e tratar indisponibilidade da fonte (src/dados.js:1-2, commit 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5)."
+        },
+        {
+          "nome": "json",
+          "tipo": "funcao_interna",
+          "linhas": "45-53",
+          "entradas": [
+            "caminho (string)",
+            "opcoes ({ ttl?, semMemoria? })"
+          ],
+          "saidas": [
+            "Promise<any | null>"
+          ],
+          "dependencias": [
+            "memoria (Map)",
+            "buscar",
+            "TextDecoder",
+            "JSON.parse"
+          ],
+          "o_que_faz": "Lê e faz parse de JSON remoto, consultando e populando o Map memoria quando semMemoria não está ativo.",
+          "por_que": "Evitar releitura repetida de JSONs pequenos no mesmo leitor (src/dados.js:18) e não fixar atual.json em memória (src/dados.js:63)."
+        },
+        {
+          "nome": "bloco",
+          "tipo": "funcao_interna",
+          "linhas": "55-59",
+          "entradas": [
+            "caminhoBin (string)",
+            "faixa ([offset, length])"
+          ],
+          "saidas": [
+            "Promise<any> ou lança ErroFonte se null"
+          ],
+          "dependencias": [
+            "buscar",
+            "gunzip",
+            "JSON.parse",
+            "ErroFonte"
+          ],
+          "o_que_faz": "Busca uma faixa binária via HTTP Range, lança ErroFonte se a fatia estiver ausente, descomprime gzip e faz parse do JSON.",
+          "por_que": "Ler fatias compactadas de contagem, lista e CNPJ (src/dados.js:2)."
+        },
+        {
+          "nome": "metodos_do_leitor",
+          "tipo": "metodos_objeto",
+          "linhas": "61-77",
+          "entradas": [
+            "versao (v)",
+            "uf",
+            "prefixo CNPJ de 3 chars (p3)",
+            "faixa [offset, length]"
+          ],
+          "saidas": [
+            "objetos JSON de versão atual, procedência, CNAEs, municípios, índices e blocos"
+          ],
+          "dependencias": [
+            "json",
+            "bloco",
+            "ErroFonte"
+          ],
+          "o_que_faz": "Mapeia os 11 artefatos da pasta servir/ (atual.json com ttl 600s e semMemoria: true; procedencia.json; cnaes.json; municipios.json; contagem/{uf}.json|.bin; lista/{uf}.json|.idx.bin|.bin; cnpj/{p3}.json|.bin).",
+          "por_que": "Encapsular o layout físico das fatias publicadas no Hugging Face (src/dados.js:1, README.md:79-81)."
+        }
+      ]
+    },
+    {
+      "arquivo": "src/erros.js",
+      "linhas": "1-2",
+      "papel": "erros_dominio",
+      "metricas": {
+        "linhas_lf": 2,
+        "bytes_lf": 82,
+        "code_points": 82,
+        "unidades_utf16": 82
+      },
+      "entradas": [
+        "mensagem de erro (string)"
+      ],
+      "saidas": [
+        "classes exportadas ErroEntrada e ErroFonte"
+      ],
+      "dependencias": [],
+      "o_que_faz": "Define duas subclasses de Error para distinguir erros de entrada do cliente (HTTP 400 / tipo entrada) de falhas na leitura do repositório de dados externo (HTTP 502 / tipo fonte).",
+      "por_que": "Permitir que src/ferramentas.js e src/rest.js classifiquem erros em 400 vs 502 (src/ferramentas.js:201-202, src/rest.js:43).",
+      "componentes": [
+        {
+          "nome": "ErroEntrada",
+          "tipo": "classe_exportada",
+          "linhas": "1-1",
+          "entradas": [
+            "mensagem"
+          ],
+          "saidas": [
+            "instância de ErroEntrada extends Error"
+          ],
+          "dependencias": [],
+          "o_que_faz": "Sinaliza erro de validação ou parâmetro inválido fornecido pelo chamador.",
+          "por_que": "Separar erros de entrada (400) de erros de fonte externa (src/ferramentas.js:201, src/rest.js:43)."
+        },
+        {
+          "nome": "ErroFonte",
+          "tipo": "classe_exportada",
+          "linhas": "2-2",
+          "entradas": [
+            "mensagem"
+          ],
+          "saidas": [
+            "instância de ErroFonte extends Error"
+          ],
+          "dependencias": [],
+          "o_que_faz": "Sinaliza falha de rede, HTTP não-OK ou ausência de fatia na leitura do Hugging Face.",
+          "por_que": "Separar indisponibilidade da fonte (502) de erros de entrada (src/dados.js:3,33,36,39,57,64, src/rest.js:43)."
+        }
+      ]
+    },
+    {
+      "arquivo": "src/ferramentas.js",
+      "linhas": "1-205",
+      "papel": "logica_ferramentas",
+      "metricas": {
+        "linhas_lf": 205,
+        "bytes_lf": 10506,
+        "code_points": 10467,
+        "unidades_utf16": 10467
+      },
+      "entradas": [
+        "nome da ferramenta",
+        "args (objeto)",
+        "contexto ({ leitor })"
+      ],
+      "saidas": [
+        "export definicoes",
+        "export executar(nome, args, contexto) -> { resultado } | { erro, tipo }"
+      ],
+      "dependencias": [
+        "../ferramentas.json",
+        "./dados.js",
+        "./erros.js",
+        "./validacao.js"
+      ],
+      "o_que_faz": "Valida argumentos contra ferramentas.json e executa as cinco ferramentas de consulta ao CNPJ (buscar_cnae, contar_estabelecimentos, listar_estabelecimentos, consultar_cnpj e procedencia), aplicando descoberta progressiva e anexando procedência.",
+      "por_que": "Centralizar a lógica de consulta usada tanto pelo transporte MCP quanto pela API REST (src/ferramentas.js:1, README.md:87, commit 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5, PR #1).",
+      "componentes": [
+        {
+          "nome": "constantes_e_auxiliares",
+          "tipo": "constantes_e_funcoes",
+          "linhas": "7-29",
+          "entradas": [
+            "args",
+            "leitor",
+            "versao",
+            "texto"
+          ],
+          "saidas": [
+            "reexport definicoes",
+            "SITUACOES",
+            "ESPECIFICACAO",
+            "LIMITE_RESUMO",
+            "completo",
+            "AVISO_RESUMO",
+            "semAcento",
+            "versaoDe",
+            "procedenciaDe"
+          ],
+          "dependencias": [
+            "../ferramentas.json",
+            "./dados.js (BASE, CONJUNTO)",
+            "./erros.js (ErroEntrada)"
+          ],
+          "o_que_faz": "Define a ordem das 5 situações cadastrais, constantes da descoberta progressiva (limite padrão 10), normalização sem acento, resolução da versão padrão e montagem da procedência resumida ou completa.",
+          "por_que": "Implementar descoberta progressiva e padronizar a procedência em todas as respostas (src/ferramentas.js:11,21-22; PR #1)."
+        },
+        {
+          "nome": "executores.buscar_cnae",
+          "tipo": "metodo_executor",
+          "linhas": "32-50",
+          "entradas": [
+            "args ({ texto, detalhe? })",
+            "{ leitor }"
+          ],
+          "saidas": [
+            "{ cnaes, total, aviso?, fonte }"
+          ],
+          "dependencias": [
+            "leitor.versaoAtual",
+            "leitor.cnaes",
+            "semAcento",
+            "completo",
+            "LIMITE_RESUMO"
+          ],
+          "o_que_faz": "Carrega a tabela cnaes.json da versão atual, filtra por prefixo numérico (>=2 dígitos) ou por todas as palavras normalizadas sem acento na descrição, e limita a 10 itens no resumo ou 100 em detalhe completo.",
+          "por_que": "Permitir achar códigos CNAE antes de contar ou listar estabelecimentos (src/mcp.js:14; limite resumo/completo do PR #1)."
+        },
+        {
+          "nome": "executores.contar_estabelecimentos",
+          "tipo": "metodo_executor",
+          "linhas": "52-110",
+          "entradas": [
+            "args ({ uf, cnae, municipio_ibge?, cnae_secundario?, situacao?, agrupar_por?, limite?, detalhe?, versao? })",
+            "{ leitor }"
+          ],
+          "saidas": [
+            "{ versao, uf, situacao, total, agrupado_por?, total_grupos?, grupos?, outros?, aviso?, observacoes, procedencia }"
+          ],
+          "dependencias": [
+            "versaoDe",
+            "procedenciaDe",
+            "leitor.indiceContagem",
+            "leitor.blocoContagem",
+            "leitor.municipios",
+            "ErroEntrada",
+            "SITUACOES",
+            "completo",
+            "LIMITE_RESUMO",
+            "AVISO_RESUMO"
+          ],
+          "o_que_faz": "Impede agrupar por porte/ano_inicio com municipio_ibge ou cnae_secundario, lê blocos de contagem por CNAE via HTTP Range, soma por dimensão e situação, ordena grupos por quantidade decrescente, enriquece nomes de municípios, recorta no modo resumo com campo outros e anexa observações e procedência.",
+          "por_que": "Atender contagens agregadas rápidas sem trafegar listas completas e respeitar a descoberta progressiva (ferramentas.json:35, README.md:41-46, PR #1)."
+        },
+        {
+          "nome": "executores.listar_estabelecimentos",
+          "tipo": "metodo_executor",
+          "linhas": "112-155",
+          "entradas": [
+            "args ({ uf, cnae, municipio_ibge?, limite?, pagina?, detalhe?, versao? })",
+            "{ leitor }"
+          ],
+          "saidas": [
+            "{ versao, uf, total, pagina, limite, paginas, estabelecimentos, observacoes, procedencia }"
+          ],
+          "dependencias": [
+            "versaoDe",
+            "procedenciaDe",
+            "leitor.indiceLista",
+            "leitor.indiceListaCnae",
+            "leitor.paginaLista",
+            "leitor.municipios",
+            "ErroEntrada",
+            "LIMITE_RESUMO"
+          ],
+          "o_que_faz": "Monta uma sequência virtual de páginas físicas (até 100 registros cada) na ordem CNAE → município, busca apenas as páginas físicas intersectadas pelo intervalo [de, ate), converte tuplas em objetos com nome do município e anexa observação de escopo e procedência.",
+          "por_que": "Paginar estabelecimentos ativos lendo apenas as páginas físicas necessárias via HTTP Range (src/ferramentas.js:120, test/unidade.test.js:82)."
+        },
+        {
+          "nome": "executores.consultar_cnpj",
+          "tipo": "metodo_executor",
+          "linhas": "157-168",
+          "entradas": [
+            "args ({ cnpj, detalhe?, versao? })",
+            "{ leitor }"
+          ],
+          "saidas": [
+            "{ versao, cnpj, encontrado: false, procedencia } ou { versao, cnpj, encontrado: true, estabelecimento, procedencia }"
+          ],
+          "dependencias": [
+            "versaoDe",
+            "procedenciaDe",
+            "leitor.indiceCnpj",
+            "leitor.blocoCnpj",
+            "leitor.municipios",
+            "ErroEntrada"
+          ],
+          "o_que_faz": "Normaliza CNPJ removendo pontuação e convertendo para maiúsculas, valida padrão ^[0-9A-Z]{12}[0-9]{2}$, localiza faixa pelo prefixo de 3 e 6 caracteres, lê o bloco e retorna o registro enriquecido com nome do município ou encontrado: false.",
+          "por_que": "Consultar cadastro público de CNPJ numérico ou alfanumérico (ferramentas.json:197, README.md:71)."
+        },
+        {
+          "nome": "executores.procedencia",
+          "tipo": "metodo_executor",
+          "linhas": "170-191",
+          "entradas": [
+            "args ({ detalhe?, versao? })",
+            "{ leitor }"
+          ],
+          "saidas": [
+            "procedência completa com conjunto_de_dados ou resumo com totais de arquivos/bytes/municípios e link registro_completo"
+          ],
+          "dependencias": [
+            "versaoDe",
+            "leitor.procedencia",
+            "ErroEntrada",
+            "completo",
+            "BASE",
+            "CONJUNTO",
+            "ESPECIFICACAO"
+          ],
+          "o_que_faz": "Lê procedencia.json da versão solicitada; devolve o documento integral com conjunto_de_dados em detalhe completo, ou contagens agregadas de arquivos, bytes e municípios sem par IBGE no resumo.",
+          "por_que": "Fornecer rastreabilidade da publicação da Receita sem sobrecarregar o contexto por padrão (README.md:3,41-46, PR #1)."
+        },
+        {
+          "nome": "executar",
+          "tipo": "funcao_exportada",
+          "linhas": "194-205",
+          "entradas": [
+            "nome (string)",
+            "args (object | undefined)",
+            "contexto ({ leitor })"
+          ],
+          "saidas": [
+            "Promise<{ resultado } | { erro, tipo: \"entrada\" | \"fonte\" }> (propaga erros inesperados)"
+          ],
+          "dependencias": [
+            "definicoes",
+            "validar",
+            "executores",
+            "ErroEntrada",
+            "ErroFonte"
+          ],
+          "o_que_faz": "Localiza a definição da ferramenta, valida args com validar(), executa o handler correspondente e converte ErroEntrada e ErroFonte em retornos estruturados.",
+          "por_que": "Unificar validação e tratamento de erros de domínio para os adaptadores MCP e REST (commit 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5)."
+        }
+      ]
+    },
+    {
+      "arquivo": "src/index.js",
+      "linhas": "1-22",
+      "papel": "entrypoint_worker",
+      "metricas": {
+        "linhas_lf": 22,
+        "bytes_lf": 1009,
+        "code_points": 1008,
+        "unidades_utf16": 1008
+      },
+      "entradas": [
+        "Request HTTP recebida pelo Cloudflare Worker",
+        "deps opcionais ({ leitor }) em criarApp"
+      ],
+      "saidas": [
+        "Response HTTP roteada para MCP, REST ou 404"
+      ],
+      "dependencias": [
+        "./dados.js",
+        "./mcp.js",
+        "./rest.js"
+      ],
+      "o_que_faz": "Exporta a fábrica criarApp(deps) e o Worker padrão que encaminha /mcp/cnpj (com ou sem barra final) para tratarMcp, /api/v1/cnpj* para tratarRest e demais caminhos para 404.",
+      "por_que": "Servir MCP e API REST no mesmo Cloudflare Worker e permitir injeção de leitor em testes (src/index.js:1-4, wrangler.jsonc:5,10-11, test/unidade.test.js:4).",
+      "componentes": [
+        {
+          "nome": "criarApp",
+          "tipo": "funcao_exportada",
+          "linhas": "9-20",
+          "entradas": [
+            "deps ({ leitor? })"
+          ],
+          "saidas": [
+            "objeto { fetch(req) } compatível com Cloudflare Workers"
+          ],
+          "dependencias": [
+            "criarLeitor",
+            "tratarMcp",
+            "tratarRest",
+            "caches.default"
+          ],
+          "o_que_faz": "Cria o handler fetch(req), instancia criarLeitor com caches.default quando deps.leitor não é fornecido e roteia por pathname.",
+          "por_que": "Desacoplar o roteamento do leitor HTTP real para testes sem rede (test/unidade.test.js:1,47)."
+        },
+        {
+          "nome": "default_export",
+          "tipo": "export_padrao",
+          "linhas": "22-22",
+          "entradas": [],
+          "saidas": [
+            "instância padrão de criarApp()"
+          ],
+          "dependencias": [
+            "criarApp"
+          ],
+          "o_que_faz": "Exporta o Worker padrão carregado pelo Cloudflare Workers (main em wrangler.jsonc:5).",
+          "por_que": "Ponto de entrada exigido pelo runtime Cloudflare Workers (wrangler.jsonc:5)."
+        }
+      ]
+    },
+    {
+      "arquivo": "src/mcp.js",
+      "linhas": "1-82",
+      "papel": "transporte_mcp",
+      "metricas": {
+        "linhas_lf": 82,
+        "bytes_lf": 4270,
+        "code_points": 4231,
+        "unidades_utf16": 4231
+      },
+      "entradas": [
+        "Request HTTP em /mcp/cnpj",
+        "contexto ({ leitor })"
+      ],
+      "saidas": [
+        "export VERSOES",
+        "export CORS",
+        "export tratarMcp(req, contexto) -> Response JSON-RPC 2.0 / 202 / 204 / 302 / 405"
+      ],
+      "dependencias": [
+        "./ferramentas.js"
+      ],
+      "o_que_faz": "Implementa servidor MCP sem estado sobre Streamable HTTP (JSON-RPC 2.0) com CORS aberto, redirecionamento HTML para o GitHub, suporte a initialize, ping, tools/list e tools/call, e rejeição de streams GET e lotes JSON-RPC.",
+      "por_que": "Expor as cinco ferramentas a clientes MCP sem manter sessão nem stream persistente (src/mcp.js:1-2, commit 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5; redirecionamento ao GitHub no PR #3).",
+      "componentes": [
+        {
+          "nome": "constantes_mcp_e_cors",
+          "tipo": "constantes",
+          "linhas": "5-23",
+          "entradas": [],
+          "saidas": [
+            "VERSOES (export)",
+            "SERVIDOR",
+            "INSTRUCOES",
+            "CORS (export)"
+          ],
+          "dependencias": [],
+          "o_que_faz": "Declara versões suportadas do protocolo MCP (2025-11-25, 2025-06-18, 2025-03-26), metadados serverInfo (versão 0.2.0), instruções para o cliente MCP e cabeçalhos CORS reutilizados por src/rest.js.",
+          "por_que": "Negociar protocolo MCP, orientar uso correto das ferramentas e permitir chamadas cross-origin (commits 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5, 9b532fd12a324d161dab45d0db80270aa0f9bebc, 1c934095e952bff499343941295648a02aa58cf3, 6283f7e59c8f90909e7cb93008b4d0a81201e9a7)."
+        },
+        {
+          "nome": "json_e_erroRpc",
+          "tipo": "funcoes_internas",
+          "linhas": "25-29",
+          "entradas": [
+            "corpo/status/extra",
+            "id/code/message"
+          ],
+          "saidas": [
+            "Response application/json com CORS"
+          ],
+          "dependencias": [
+            "CORS",
+            "Response",
+            "JSON.stringify"
+          ],
+          "o_que_faz": "Serializa respostas JSON e envelopes de erro JSON-RPC 2.0 com cabeçalhos CORS.",
+          "por_que": "Padronizar serialização JSON-RPC e cabeçalhos CORS no transporte MCP (src/mcp.js:1)."
+        },
+        {
+          "nome": "responder",
+          "tipo": "funcao_interna",
+          "linhas": "31-50",
+          "entradas": [
+            "msg ({ id, method, params })",
+            "contexto ({ leitor })"
+          ],
+          "saidas": [
+            "objeto result JSON-RPC ou erro com propriedade rpc: -32601"
+          ],
+          "dependencias": [
+            "VERSOES",
+            "SERVIDOR",
+            "INSTRUCOES",
+            "definicoes",
+            "executar"
+          ],
+          "o_que_faz": "Despacha os métodos MCP initialize, ping, tools/list e tools/call (retornando content text + structuredContent ou isError: true) e rejeita métodos não suportados com -32601.",
+          "por_que": "Implementar o subconjunto mínimo de métodos MCP somente leitura (commit 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5; compactação de JSON no PR #1)."
+        },
+        {
+          "nome": "tratarMcp",
+          "tipo": "funcao_exportada",
+          "linhas": "52-82",
+          "entradas": [
+            "req (Request)",
+            "contexto ({ leitor })"
+          ],
+          "saidas": [
+            "Promise<Response> (200, 202, 204, 302 ou 405)"
+          ],
+          "dependencias": [
+            "CORS",
+            "erroRpc",
+            "json",
+            "responder"
+          ],
+          "o_que_faz": "Trata OPTIONS (204), GET (302 para GitHub se Accept inclui text/html; 405 caso contrário), métodos diferentes de POST (405), parsing JSON (-32700), rejeição de lotes (-32600), respostas/notificações sem retorno (202) e execução de chamadas JSON-RPC com captura de erro interno (-32603).",
+          "por_que": "Cumprir Streamable HTTP sem estado e redirecionar acessos de navegador para a documentação no GitHub (src/mcp.js:1-2,55; PR #3)."
+        }
+      ]
+    },
+    {
+      "arquivo": "src/rest.js",
+      "linhas": "1-45",
+      "papel": "transporte_rest",
+      "metricas": {
+        "linhas_lf": 45,
+        "bytes_lf": 2460,
+        "code_points": 2456,
+        "unidades_utf16": 2456
+      },
+      "entradas": [
+        "Request HTTP em /api/v1/cnpj*",
+        "contexto ({ leitor })"
+      ],
+      "saidas": [
+        "export tratarRest(req, contexto) -> Response JSON (200, 204, 302, 400, 404, 502)"
+      ],
+      "dependencias": [
+        "../openapi.json",
+        "./ferramentas.js",
+        "./mcp.js"
+      ],
+      "o_que_faz": "Expõe as mesmas cinco ferramentas via REST sob /api/v1/cnpj, serve openapi.json com Cache-Control: private, no-cache, redireciona a raiz para a documentação da API e mapeia erros de entrada para 400 e de fonte para 502.",
+      "por_que": "Oferecer interface HTTP/REST documentada em OpenAPI 3.1 além do MCP (src/rest.js:1; cache privado no OpenAPI pelo commit 8ce80c3849ddcb640f0c354ca43de98459332b97, PR #4 / card #1130).",
+      "componentes": [
+        {
+          "nome": "tabela_rotas_e_json",
+          "tipo": "constantes_e_funcao",
+          "linhas": "6-17",
+          "entradas": [
+            "url",
+            "corpo/status/extra"
+          ],
+          "saidas": [
+            "BASE",
+            "detalheDe",
+            "ROTAS",
+            "json()"
+          ],
+          "dependencias": [
+            "CORS",
+            "Response",
+            "JSON.stringify"
+          ],
+          "o_que_faz": "Define prefixo /api/v1/cnpj, extrator do parâmetro detalhe, tabela de 4 rotas fixas (GET /cnaes, GET /procedencia, POST /contagem, POST /estabelecimentos) e serializador JSON UTF-8 formatado com CORS.",
+          "por_que": "Mapear endpoints REST para os nomes de ferramentas de src/ferramentas.js (src/rest.js:1, PR #1)."
+        },
+        {
+          "nome": "tratarRest",
+          "tipo": "funcao_exportada",
+          "linhas": "19-45",
+          "entradas": [
+            "req (Request)",
+            "contexto ({ leitor })"
+          ],
+          "saidas": [
+            "Promise<Response>"
+          ],
+          "dependencias": [
+            "openapi",
+            "BASE",
+            "ROTAS",
+            "CORS",
+            "detalheDe",
+            "json",
+            "executar"
+          ],
+          "o_que_faz": "Responde OPTIONS (204), GET /openapi.json (200 com Cache-Control: private, no-cache), GET / (302 para https://transformai.app.br/api/#cnpj), resolve GET /{cnpj} evitando colisão com subcaminhos reservados, extrai argumentos de query ou corpo JSON (400 se inválido), chama executar() e traduz erro de entrada/fonte para 400/502.",
+          "por_que": "Servir a API REST com OpenAPI sem cache público compartilhado (src/rest.js:1,23; commit 8ce80c3849ddcb640f0c354ca43de98459332b97, PR #4 / card #1130)."
+        }
+      ]
+    },
+    {
+      "arquivo": "src/validacao.js",
+      "linhas": "1-41",
+      "papel": "validacao_entrada",
+      "metricas": {
+        "linhas_lf": 41,
+        "bytes_lf": 2355,
+        "code_points": 2348,
+        "unidades_utf16": 2348
+      },
+      "entradas": [
+        "esquema (JSON Schema de ferramentas.json)",
+        "valor (any)",
+        "caminho (string = \"entrada\")"
+      ],
+      "saidas": [
+        "valor validado (ou {} se object undefined/null) ou lança ErroEntrada"
+      ],
+      "dependencias": [
+        "./erros.js"
+      ],
+      "o_que_faz": "Valida recursivamente tipos object (required, additionalProperties: false, properties), array (minItems, maxItems, items), string (enum, pattern, minLength, maxLength) e boolean.",
+      "por_que": "Validar entradas das ferramentas sem dependências externas de JSON Schema (src/validacao.js:1; commit 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5). Nota factual de auditoria: não valida type \"integer\", minimum ou maximum.",
+      "componentes": [
+        {
+          "nome": "validar",
+          "tipo": "funcao_exportada",
+          "linhas": "4-41",
+          "entradas": [
+            "esquema",
+            "valor",
+            "caminho = \"entrada\""
+          ],
+          "saidas": [
+            "valor validado ou ErroEntrada"
+          ],
+          "dependencias": [
+            "ErroEntrada",
+            "RegExp"
+          ],
+          "o_que_faz": "Aplica validação recursiva de objeto, lista, texto e booleano, lançando ErroEntrada com mensagem em português quando alguma regra falha.",
+          "por_que": "src/validacao.js:1."
+        }
+      ]
+    },
+    {
+      "arquivo": "test/ao-vivo.test.js",
+      "linhas": "1-58",
+      "papel": "teste_integracao_ao_vivo",
+      "metricas": {
+        "linhas_lf": 58,
+        "bytes_lf": 2954,
+        "code_points": 2947,
+        "unidades_utf16": 2947
+      },
+      "entradas": [
+        "dados publicados no Hugging Face (requer acesso de rede)"
+      ],
+      "saidas": [
+        "4 testes node:test validando procedência, buscar_cnae, contar_estabelecimentos, listar_estabelecimentos e consultar_cnpj"
+      ],
+      "dependencias": [
+        "node:test",
+        "node:assert/strict",
+        "../src/index.js",
+        "../src/dados.js"
+      ],
+      "o_que_faz": "Executa 4 testes integrados contra as fatias reais publicadas em huggingface.co/datasets/transformai/cnpj usando criarLeitor() sem mock, conferindo SHA-256, CNAE 4685100, códigos IBGE de 7 dígitos e mascaramento de CPF na razão social.",
+      "por_que": "Conferir a integração ponta a ponta com as fatias publicadas no Hugging Face sob demanda via npm run test:ao-vivo (test/ao-vivo.test.js:1, package.json:11).",
+      "componentes": [
+        {
+          "nome": "setup_e_chamar",
+          "tipo": "auxiliar_teste",
+          "linhas": "7-20",
+          "entradas": [
+            "name",
+            "args"
+          ],
+          "saidas": [
+            "structuredContent de tools/call contra o app real"
+          ],
+          "dependencias": [
+            "criarApp",
+            "criarLeitor",
+            "assert"
+          ],
+          "o_que_faz": "Cria o app com leitor real e encapsula chamadas MCP tools/call garantindo isError !== true.",
+          "por_que": "test/ao-vivo.test.js:1."
+        },
+        {
+          "nome": "testes_ao_vivo",
+          "tipo": "suite_testes",
+          "linhas": "22-58",
+          "entradas": [
+            "fatias reais em huggingface.co/datasets/transformai/cnpj"
+          ],
+          "saidas": [
+            "asserções sobre procedência (22-28), buscar CNAE (30-33), contar por município (35-47) e listar/consultar CNPJ (49-58)"
+          ],
+          "dependencias": [
+            "test",
+            "assert",
+            "chamar"
+          ],
+          "o_que_faz": "Valida resumo/completo de procedência, busca de CNAE siderúrgico, contagem por município em MG e consistência entre listagem e consulta individual com CPF mascarado.",
+          "por_que": "test/ao-vivo.test.js:1,36 e PR #1."
+        }
+      ]
+    },
+    {
+      "arquivo": "test/unidade.test.js",
+      "linhas": "1-152",
+      "papel": "teste_unitario_offline",
+      "metricas": {
+        "linhas_lf": 152,
+        "bytes_lf": 11989,
+        "code_points": 11951,
+        "unidades_utf16": 11951
+      },
+      "entradas": [
+        "leitorFalso em memória (sem rede)"
+      ],
+      "saidas": [
+        "7 testes node:test cobrindo MCP, ferramentas, paginação, descoberta progressiva e REST"
+      ],
+      "dependencias": [
+        "node:test",
+        "node:assert/strict",
+        "../src/index.js"
+      ],
+      "o_que_faz": "Executa 7 testes determinísticos sem rede com leitor falso no formato das fatias, validando initialize/tools/list, buscar_cnae, contar_estabelecimentos, listar_estabelecimentos (incluindo número mínimo de páginas físicas lidas), consultar_cnpj (numérico e alfanumérico), descoberta progressiva e endpoints REST incluindo Cache-Control privado no OpenAPI.",
+      "por_que": "Validar toda a lógica do Worker offline via npm test (test/unidade.test.js:1, package.json:10, PR #1, PR #4 / card #1130).",
+      "componentes": [
+        {
+          "nome": "leitorFalso_e_chamar",
+          "tipo": "fixtures_teste",
+          "linhas": "6-44",
+          "entradas": [
+            "constantes de fixture e chamadas tools/call"
+          ],
+          "saidas": [
+            "leitor mockado com rastreamento de chamadas e helper chamar(app, name, args)"
+          ],
+          "dependencias": [
+            "Request",
+            "JSON.stringify"
+          ],
+          "o_que_faz": "Simula índices, blocos de contagem, 3 páginas físicas de lista (153 estabelecimentos em MG) e CNPJs numérico e alfanumérico, registrando quais faixas foram lidas.",
+          "por_que": "Testar o comportamento das ferramentas sem depender de rede (test/unidade.test.js:1,12)."
+        },
+        {
+          "nome": "suite_unidade",
+          "tipo": "suite_testes",
+          "linhas": "46-152",
+          "entradas": [
+            "leitorFalso"
+          ],
+          "saidas": [
+            "7 casos de teste: MCP (46-53), buscar_cnae (55-60), contar (62-80), listar (82-97), consultar_cnpj (99-109), descoberta progressiva (111-134) e REST/OpenAPI (136-152)"
+          ],
+          "dependencias": [
+            "test",
+            "assert",
+            "criarApp",
+            "leitorFalso",
+            "chamar"
+          ],
+          "o_que_faz": "Verifica contratos MCP e REST, agrupamentos, filtros, paginação econômica, CNPJ alfanumérico, modos resumo/completo, proteção contra colisão de GET /estabelecimentos e cabeçalho Cache-Control: private, no-cache em /openapi.json.",
+          "por_que": "Commits 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5, 9b532fd12a324d161dab45d0db80270aa0f9bebc (PR #1) e 8ce80c3849ddcb640f0c354ca43de98459332b97 (PR #4 / card #1130)."
+        }
+      ]
+    },
+    {
+      "arquivo": "wrangler.jsonc",
+      "linhas": "1-14",
+      "papel": "configuracao_worker",
+      "metricas": {
+        "linhas_lf": 14,
+        "bytes_lf": 572,
+        "code_points": 570,
+        "unidades_utf16": 570
+      },
+      "entradas": [],
+      "saidas": [
+        "configuração de deploy do Cloudflare Worker transformai-mcp-cnpj"
+      ],
+      "dependencias": [
+        "src/index.js"
+      ],
+      "o_que_faz": "Configura o Worker transformai-mcp-cnpj com entrypoint src/index.js, compatibility_date 2026-10-23, workers_dev e preview_urls desabilitados, duas rotas na zona transformai.app.br (/mcp/cnpj* e /api/v1/cnpj*) e observabilidade habilitada, sem segredos, variáveis ou bancos.",
+      "por_que": "Publicar o MCP e a API no domínio transformai.app.br sem bancos nem segredos, apenas lendo fatias do Hugging Face com cache do Cloudflare (wrangler.jsonc:1-2).",
+      "componentes": [
+        {
+          "nome": "configuracao_cloudflare_worker",
+          "tipo": "config",
+          "linhas": "1-14",
+          "entradas": [],
+          "saidas": [
+            "binding de rotas públicas transformai.app.br/mcp/cnpj* e transformai.app.br/api/v1/cnpj*"
+          ],
+          "dependencias": [
+            "src/index.js"
+          ],
+          "o_que_faz": "Declara nome, main, data de compatibilidade, desativação de workers.dev/previews, rotas de produção e observability.enabled: true.",
+          "por_que": "wrangler.jsonc:1-2 e commit 28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5."
+        }
+      ]
+    }
+  ],
+  "changelog": [
+    {
+      "sha": "7a311758b92403d32b1c00c3856c5e6999517756",
+      "data": "2026-12-07T14:32:12-03:00",
+      "tipo": "merge",
+      "pais": [
+        "99632bbd8c87708885693a6e54f6f35e969642b3",
+        "8ce80c3849ddcb640f0c354ca43de98459332b97"
+      ],
+      "assunto": "Merge pull request #4 from transformAI-app-br/fix/1130-cache-openapi",
+      "arquivos_alterados": [
+        {
+          "status": "M",
+          "arquivo": "src/rest.js"
+        },
+        {
+          "status": "M",
+          "arquivo": "test/unidade.test.js"
+        }
+      ],
+      "conflitos_merge": "nenhum",
+      "componentes_retirados": [],
+      "referencias": [
+        "PR #4",
+        "card #1130"
+      ],
+      "resumo": "Mescla PR #4 com cabeçalho Cache-Control privado em GET /api/v1/cnpj/openapi.json."
+    },
+    {
+      "sha": "8ce80c3849ddcb640f0c354ca43de98459332b97",
+      "data": "2026-12-07T14:29:45-03:00",
+      "tipo": "commit",
+      "pais": [
+        "99632bbd8c87708885693a6e54f6f35e969642b3"
+      ],
+      "assunto": "fix: usa cache privado no OpenAPI do CNPJ (#1130)",
+      "arquivos_alterados": [
+        {
+          "status": "M",
+          "arquivo": "src/rest.js"
+        },
+        {
+          "status": "M",
+          "arquivo": "test/unidade.test.js"
+        }
+      ],
+      "conflitos_merge": "nenhum",
+      "componentes_retirados": [],
+      "referencias": [
+        "PR #4",
+        "card #1130"
+      ],
+      "resumo": "Troca Cache-Control de GET /api/v1/cnpj/openapi.json de public, max-age=3600 para private, no-cache em src/rest.js e adiciona asserção em test/unidade.test.js."
+    },
+    {
+      "sha": "99632bbd8c87708885693a6e54f6f35e969642b3",
+      "data": "2026-11-25T13:22:43-03:00",
+      "tipo": "merge",
+      "pais": [
+        "154de55b29381aeb4d488b728a460f8489e9fb3d",
+        "6283f7e59c8f90909e7cb93008b4d0a81201e9a7"
+      ],
+      "assunto": "Merge pull request #3 from transformAI-app-br/mcp-no-github",
+      "arquivos_alterados": [
+        {
+          "status": "M",
+          "arquivo": "openapi.json"
+        },
+        {
+          "status": "M",
+          "arquivo": "scripts/gerar-openapi.mjs"
+        },
+        {
+          "status": "M",
+          "arquivo": "src/dados.js"
+        },
+        {
+          "status": "M",
+          "arquivo": "src/mcp.js"
+        }
+      ],
+      "conflitos_merge": "nenhum",
+      "componentes_retirados": [],
+      "referencias": [
+        "PR #3"
+      ],
+      "resumo": "Mescla PR #3 apontando o redirecionamento HTML do MCP para o GitHub e atualizando URLs da marca."
+    },
+    {
+      "sha": "6283f7e59c8f90909e7cb93008b4d0a81201e9a7",
+      "data": "2026-11-25T13:22:37-03:00",
+      "tipo": "commit",
+      "pais": [
+        "154de55b29381aeb4d488b728a460f8489e9fb3d"
+      ],
+      "assunto": "MCP aponta para o GitHub; sai a visão geral",
+      "arquivos_alterados": [
+        {
+          "status": "M",
+          "arquivo": "openapi.json"
+        },
+        {
+          "status": "M",
+          "arquivo": "scripts/gerar-openapi.mjs"
+        },
+        {
+          "status": "M",
+          "arquivo": "src/dados.js"
+        },
+        {
+          "status": "M",
+          "arquivo": "src/mcp.js"
+        }
+      ],
+      "conflitos_merge": "nenhum",
+      "componentes_retirados": [],
+      "referencias": [
+        "PR #3"
+      ],
+      "resumo": "Redireciona GET /mcp/cnpj (Accept: text/html) para https://github.com/transformAI-app-br/mcp-cnpj e aponta links de /dados/ para https://transformai.app.br/ em src/mcp.js, src/dados.js, scripts/gerar-openapi.mjs e openapi.json."
+    },
+    {
+      "sha": "154de55b29381aeb4d488b728a460f8489e9fb3d",
+      "data": "2026-11-25T12:05:16-03:00",
+      "tipo": "merge",
+      "pais": [
+        "cf0eabe8d6a805c88783d980a1cc70e833b8a6d5",
+        "1c934095e952bff499343941295648a02aa58cf3"
+      ],
+      "assunto": "Merge pull request #2 from transformAI-app-br/painel-e-marca",
+      "arquivos_alterados": [
+        {
+          "status": "M",
+          "arquivo": "LICENSE"
+        },
+        {
+          "status": "M",
+          "arquivo": "README.md"
+        },
+        {
+          "status": "M",
+          "arquivo": "openapi.json"
+        },
+        {
+          "status": "M",
+          "arquivo": "scripts/gerar-openapi.mjs"
+        },
+        {
+          "status": "M",
+          "arquivo": "server.json"
+        },
+        {
+          "status": "M",
+          "arquivo": "src/index.js"
+        },
+        {
+          "status": "M",
+          "arquivo": "src/mcp.js"
+        }
+      ],
+      "conflitos_merge": "nenhum",
+      "componentes_retirados": [],
+      "referencias": [
+        "PR #2"
+      ],
+      "resumo": "Mescla PR #2 com padronização da marca transformAI e título cnpj @ transformAI.app.br."
+    },
+    {
+      "sha": "1c934095e952bff499343941295648a02aa58cf3",
+      "data": "2026-11-25T12:05:09-03:00",
+      "tipo": "commit",
+      "pais": [
+        "cf0eabe8d6a805c88783d980a1cc70e833b8a6d5"
+      ],
+      "assunto": "Marca transformAI e painel nas páginas internas",
+      "arquivos_alterados": [
+        {
+          "status": "M",
+          "arquivo": "LICENSE"
+        },
+        {
+          "status": "M",
+          "arquivo": "README.md"
+        },
+        {
+          "status": "M",
+          "arquivo": "openapi.json"
+        },
+        {
+          "status": "M",
+          "arquivo": "scripts/gerar-openapi.mjs"
+        },
+        {
+          "status": "M",
+          "arquivo": "server.json"
+        },
+        {
+          "status": "M",
+          "arquivo": "src/index.js"
+        },
+        {
+          "status": "M",
+          "arquivo": "src/mcp.js"
+        }
+      ],
+      "conflitos_merge": "nenhum",
+      "componentes_retirados": [],
+      "referencias": [
+        "PR #2"
+      ],
+      "resumo": "Padroniza marca transformAI e título cnpj @ transformAI.app.br em LICENSE, README.md, server.json, src/index.js, src/mcp.js, scripts/gerar-openapi.mjs e openapi.json; altera redirecionamento HTML do MCP para /mcp/#cnpj."
+    },
+    {
+      "sha": "cf0eabe8d6a805c88783d980a1cc70e833b8a6d5",
+      "data": "2026-11-25T11:31:51-03:00",
+      "tipo": "merge",
+      "pais": [
+        "28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5",
+        "9b532fd12a324d161dab45d0db80270aa0f9bebc"
+      ],
+      "assunto": "Merge pull request #1 from transformAI-app-br/descoberta-progressiva",
+      "arquivos_alterados": [
+        {
+          "status": "M",
+          "arquivo": "README.md"
+        },
+        {
+          "status": "M",
+          "arquivo": "ferramentas.json"
+        },
+        {
+          "status": "M",
+          "arquivo": "openapi.json"
+        },
+        {
+          "status": "M",
+          "arquivo": "package.json"
+        },
+        {
+          "status": "M",
+          "arquivo": "scripts/gerar-openapi.mjs"
+        },
+        {
+          "status": "M",
+          "arquivo": "server.json"
+        },
+        {
+          "status": "M",
+          "arquivo": "src/ferramentas.js"
+        },
+        {
+          "status": "M",
+          "arquivo": "src/mcp.js"
+        },
+        {
+          "status": "M",
+          "arquivo": "src/rest.js"
+        },
+        {
+          "status": "M",
+          "arquivo": "test/ao-vivo.test.js"
+        },
+        {
+          "status": "M",
+          "arquivo": "test/unidade.test.js"
+        }
+      ],
+      "conflitos_merge": "nenhum",
+      "componentes_retirados": [
+        "procedenciaResumo (substituída por procedenciaDe em src/ferramentas.js no commit 9b532fd12a324d161dab45d0db80270aa0f9bebc)"
+      ],
+      "referencias": [
+        "PR #1"
+      ],
+      "resumo": "Mescla PR #1 introduzindo descoberta progressiva (detalhe resumo por padrão e completo sob demanda) e elevando versão para 0.2.0."
+    },
+    {
+      "sha": "9b532fd12a324d161dab45d0db80270aa0f9bebc",
+      "data": "2026-11-25T11:31:42-03:00",
+      "tipo": "commit",
+      "pais": [
+        "28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5"
+      ],
+      "assunto": "Descoberta progressiva: respostas resumidas por padrão, completas com detalhe",
+      "arquivos_alterados": [
+        {
+          "status": "M",
+          "arquivo": "README.md"
+        },
+        {
+          "status": "M",
+          "arquivo": "ferramentas.json"
+        },
+        {
+          "status": "M",
+          "arquivo": "openapi.json"
+        },
+        {
+          "status": "M",
+          "arquivo": "package.json"
+        },
+        {
+          "status": "M",
+          "arquivo": "scripts/gerar-openapi.mjs"
+        },
+        {
+          "status": "M",
+          "arquivo": "server.json"
+        },
+        {
+          "status": "M",
+          "arquivo": "src/ferramentas.js"
+        },
+        {
+          "status": "M",
+          "arquivo": "src/mcp.js"
+        },
+        {
+          "status": "M",
+          "arquivo": "src/rest.js"
+        },
+        {
+          "status": "M",
+          "arquivo": "test/ao-vivo.test.js"
+        },
+        {
+          "status": "M",
+          "arquivo": "test/unidade.test.js"
+        }
+      ],
+      "conflitos_merge": "nenhum",
+      "componentes_retirados": [
+        "procedenciaResumo (src/ferramentas.js, substituída por procedenciaDe)"
+      ],
+      "referencias": [
+        "PR #1"
+      ],
+      "resumo": "Implementa descoberta progressiva (parâmetro detalhe: resumo|completo, limite padrão 10, campo outros e registro_completo), atualiza versão para 0.2.0 em package.json, server.json, src/mcp.js, scripts/gerar-openapi.mjs e openapi.json, e compacta JSON em tools/call."
+    },
+    {
+      "sha": "28b1bd3bfed296ac2f2c05f7656f52ccbcec70c5",
+      "data": "2026-11-24T18:39:24-03:00",
+      "tipo": "commit",
+      "pais": [
+        "ac742386a3b6e9f49f85fe367f2886333a56a099"
+      ],
+      "assunto": "MCP e API do CNPJ no ar (0.1.0)",
+      "arquivos_alterados": [
+        {
+          "status": "A",
+          "arquivo": ".gitignore"
+        },
+        {
+          "status": "M",
+          "arquivo": "README.md"
+        },
+        {
+          "status": "M",
+          "arquivo": "ferramentas.json"
+        },
+        {
+          "status": "A",
+          "arquivo": "openapi.json"
+        },
+        {
+          "status": "A",
+          "arquivo": "package.json"
+        },
+        {
+          "status": "A",
+          "arquivo": "scripts/gerar-openapi.mjs"
+        },
+        {
+          "status": "A",
+          "arquivo": "src/dados.js"
+        },
+        {
+          "status": "A",
+          "arquivo": "src/erros.js"
+        },
+        {
+          "status": "A",
+          "arquivo": "src/ferramentas.js"
+        },
+        {
+          "status": "A",
+          "arquivo": "src/index.js"
+        },
+        {
+          "status": "A",
+          "arquivo": "src/mcp.js"
+        },
+        {
+          "status": "A",
+          "arquivo": "src/rest.js"
+        },
+        {
+          "status": "A",
+          "arquivo": "src/validacao.js"
+        },
+        {
+          "status": "A",
+          "arquivo": "test/ao-vivo.test.js"
+        },
+        {
+          "status": "A",
+          "arquivo": "test/unidade.test.js"
+        },
+        {
+          "status": "A",
+          "arquivo": "wrangler.jsonc"
+        }
+      ],
+      "conflitos_merge": "nenhum",
+      "componentes_retirados": [
+        "parâmetro cnae_secundario de listar_estabelecimentos (ferramentas.json)",
+        "parâmetro situacao de listar_estabelecimentos (ferramentas.json)"
+      ],
+      "referencias": [],
+      "resumo": "Implementa Worker completo (0.1.0) com MCP em /mcp/cnpj, REST em /api/v1/cnpj, leitura por HTTP Range + gzip com cache Cloudflare, geração de OpenAPI 3.1, 6 testes unitários e 4 testes ao vivo."
+    },
+    {
+      "sha": "ac742386a3b6e9f49f85fe367f2886333a56a099",
+      "data": "2026-11-24T15:56:53-03:00",
+      "tipo": "commit",
+      "pais": [
+        "64f4b9b47ca244db723ea2c1226c6d2423126967"
+      ],
+      "assunto": "Licença Apache-2.0 e situação do servidor",
+      "arquivos_alterados": [
+        {
+          "status": "A",
+          "arquivo": "LICENSE"
+        },
+        {
+          "status": "M",
+          "arquivo": "README.md"
+        }
+      ],
+      "conflitos_merge": "nenhum",
+      "componentes_retirados": [],
+      "referencias": [],
+      "resumo": "Adiciona licença Apache-2.0 (LICENSE) e atualiza a seção de situação e licença no README.md."
+    },
+    {
+      "sha": "64f4b9b47ca244db723ea2c1226c6d2423126967",
+      "data": "2026-11-24T15:39:20-03:00",
+      "tipo": "commit",
+      "pais": [],
+      "assunto": "Interface proposta do MCP de CNPJ (rascunho)",
+      "arquivos_alterados": [
+        {
+          "status": "A",
+          "arquivo": "README.md"
+        },
+        {
+          "status": "A",
+          "arquivo": "ferramentas.json"
+        },
+        {
+          "status": "A",
+          "arquivo": "server.json"
+        }
+      ],
+      "conflitos_merge": "nenhum",
+      "componentes_retirados": [],
+      "referencias": [],
+      "resumo": "Cria rascunho inicial da interface MCP de CNPJ com README.md, ferramentas.json e server.json."
+    }
+  ],
+  "cobertura_auditoria": {
+    "sha_auditado": "7a311758b92403d32b1c00c3856c5e6999517756",
+    "total_arquivos_versionados": 18,
+    "incluidos": [
+      {
+        "arquivo": ".gitignore",
+        "linhas_lf": 2,
+        "bytes_lf": 25,
+        "code_points": 25,
+        "unidades_utf16": 25
+      },
+      {
+        "arquivo": "LICENSE",
+        "linhas_lf": 202,
+        "bytes_lf": 11342,
+        "code_points": 11342,
+        "unidades_utf16": 11342
+      },
+      {
+        "arquivo": "README.md",
+        "linhas_lf": 106,
+        "bytes_lf": 5655,
+        "code_points": 5561,
+        "unidades_utf16": 5561
+      },
+      {
+        "arquivo": "ferramentas.json",
+        "linhas_lf": 244,
+        "bytes_lf": 8628,
+        "code_points": 8524,
+        "unidades_utf16": 8524
+      },
+      {
+        "arquivo": "openapi.json",
+        "linhas_lf": 693,
+        "bytes_lf": 22777,
+        "code_points": 22626,
+        "unidades_utf16": 22626
+      },
+      {
+        "arquivo": "package.json",
+        "linhas_lf": 14,
+        "bytes_lf": 507,
+        "code_points": 505,
+        "unidades_utf16": 505
+      },
+      {
+        "arquivo": "scripts/gerar-openapi.mjs",
+        "linhas_lf": 52,
+        "bytes_lf": 6601,
+        "code_points": 6565,
+        "unidades_utf16": 6565
+      },
+      {
+        "arquivo": "server.json",
+        "linhas_lf": 17,
+        "bytes_lf": 540,
+        "code_points": 536,
+        "unidades_utf16": 536
+      },
+      {
+        "arquivo": "src/dados.js",
+        "linhas_lf": 78,
+        "bytes_lf": 3528,
+        "code_points": 3515,
+        "unidades_utf16": 3515
+      },
+      {
+        "arquivo": "src/erros.js",
+        "linhas_lf": 2,
+        "bytes_lf": 82,
+        "code_points": 82,
+        "unidades_utf16": 82
+      },
+      {
+        "arquivo": "src/ferramentas.js",
+        "linhas_lf": 205,
+        "bytes_lf": 10506,
+        "code_points": 10467,
+        "unidades_utf16": 10467
+      },
+      {
+        "arquivo": "src/index.js",
+        "linhas_lf": 22,
+        "bytes_lf": 1009,
+        "code_points": 1008,
+        "unidades_utf16": 1008
+      },
+      {
+        "arquivo": "src/mcp.js",
+        "linhas_lf": 82,
+        "bytes_lf": 4270,
+        "code_points": 4231,
+        "unidades_utf16": 4231
+      },
+      {
+        "arquivo": "src/rest.js",
+        "linhas_lf": 45,
+        "bytes_lf": 2460,
+        "code_points": 2456,
+        "unidades_utf16": 2456
+      },
+      {
+        "arquivo": "src/validacao.js",
+        "linhas_lf": 41,
+        "bytes_lf": 2355,
+        "code_points": 2348,
+        "unidades_utf16": 2348
+      },
+      {
+        "arquivo": "test/ao-vivo.test.js",
+        "linhas_lf": 58,
+        "bytes_lf": 2954,
+        "code_points": 2947,
+        "unidades_utf16": 2947
+      },
+      {
+        "arquivo": "test/unidade.test.js",
+        "linhas_lf": 152,
+        "bytes_lf": 11989,
+        "code_points": 11951,
+        "unidades_utf16": 11951
+      },
+      {
+        "arquivo": "wrangler.jsonc",
+        "linhas_lf": 14,
+        "bytes_lf": 572,
+        "code_points": 570,
+        "unidades_utf16": 570
+      }
+    ],
+    "totais": {
+      "arquivos": 18,
+      "linhas_lf": 2029,
+      "bytes_lf": 95800,
+      "code_points": 95259,
+      "unidades_utf16": 95259
+    },
+    "excluidos": [
+      {
+        "caminho": "node_modules/",
+        "motivo": "Ignorado em .gitignore:1; dependências locais não versionadas."
+      },
+      {
+        "caminho": ".wrangler/",
+        "motivo": "Ignorado em .gitignore:2; estado local do Wrangler não versionado."
+      },
+      {
+        "caminho": "docs/ATLAS.json",
+        "motivo": "Artefato documental gerado nesta entrega (#1727), ausente do snapshot origin/main auditado."
+      },
+      {
+        "caminho": "docs/ATLAS.md",
+        "motivo": "Artefato documental gerado nesta entrega (#1727), ausente do snapshot origin/main auditado."
+      }
+    ],
+    "verificacoes": {
+      "segredos_encontrados": 0,
+      "dados_pessoais_encontrados": 0,
+      "conformidade_d0031": "Redação sem antropomorfização; uso dos termos serviço, Worker, aplicação e cliente MCP.",
+      "conformidade_pts_transformai": "Frases curtas, voz ativa e termos objetivos em pt-BR."
+    }
+  }
+}
