@@ -6,31 +6,44 @@ export const BASE = 'https://huggingface.co/datasets/transformai/cnpj/resolve/ma
 export const CONJUNTO = 'https://huggingface.co/datasets/transformai/cnpj';
 const AGENTE = 'transformai-mcp-cnpj/0.1 (+https://transformai.app.br/)';
 
+/**
+ * @param {ArrayBuffer} buffer
+ * @returns {Promise<string>}
+ */
 async function gunzip(buffer) {
   const fluxo = new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'));
   return new Response(fluxo).text();
 }
 
 /**
- * @param {{fetch?: typeof fetch, cache?: Cache | null}} deps
+ * @param {import('./tipos.js').DependenciasLeitor} [deps]
+ * @returns {import('./tipos.js').LeitorDados}
  */
 export function criarLeitor({ fetch: fetchFn = (...a) => fetch(...a), cache = null } = {}) {
+  /** @type {Map<string, unknown>} */
   const memoria = new Map(); // JSONs pequenos já lidos neste isolate
 
+  /**
+   * @param {string} caminho
+   * @param {import('./tipos.js').OpcoesBusca} [opcoes]
+   * @returns {Promise<ArrayBuffer | null>}
+   */
   async function buscar(caminho, { faixa = null, ttl = 7 * 24 * 3600 } = {}) {
     const url = `${BASE}/${caminho}`;
     const chave = cache ? new Request(`https://cache.transformai.app.br/cnpj/${caminho}${faixa ? `?r=${faixa[0]}-${faixa[1]}` : ''}`) : null;
-    if (chave) {
+    if (cache && chave) {
       const guardada = await cache.match(chave);
       if (guardada) return guardada.arrayBuffer();
     }
+    /** @type {Record<string, string>} */
     const headers = { 'User-Agent': AGENTE };
     if (faixa) headers.Range = `bytes=${faixa[0]}-${faixa[0] + faixa[1] - 1}`;
     let r;
     try {
       r = await fetchFn(url, { headers });
     } catch (erro) {
-      throw new ErroFonte(`Não foi possível ler os dados publicados: ${erro?.message ?? erro}`);
+      const mensagem = erro instanceof Error ? erro.message : String(erro);
+      throw new ErroFonte(`Não foi possível ler os dados publicados: ${mensagem}`);
     }
     if (r.status === 404) return null;
     if (!r.ok) throw new ErroFonte(`O repositório de dados respondeu ${r.status} para ${caminho}.`);
@@ -38,29 +51,43 @@ export function criarLeitor({ fetch: fetchFn = (...a) => fetch(...a), cache = nu
     if (faixa && r.status !== 206 && corpo.byteLength !== faixa[1]) {
       throw new ErroFonte(`Leitura parcial não suportada para ${caminho}.`);
     }
-    if (chave) await cache.put(chave, new Response(corpo, { headers: { 'Cache-Control': `public, max-age=${ttl}` } }));
+    if (cache && chave) await cache.put(chave, new Response(corpo, { headers: { 'Cache-Control': `public, max-age=${ttl}` } }));
     return corpo;
   }
 
+  /**
+   * @template T
+   * @param {string} caminho
+   * @param {import('./tipos.js').OpcoesBusca} [opcoes]
+   * @returns {Promise<T | null>}
+   */
   async function json(caminho, opcoes = {}) {
     const chave = `${caminho}`;
-    if (memoria.has(chave)) return memoria.get(chave);
+    if (memoria.has(chave)) return /** @type {T} */ (memoria.get(chave));
     const corpo = await buscar(caminho, opcoes);
     if (corpo === null) return null;
-    const valor = JSON.parse(new TextDecoder().decode(corpo));
+    const valor = /** @type {T} */ (JSON.parse(new TextDecoder().decode(corpo)));
     if (!opcoes.semMemoria) memoria.set(chave, valor);
     return valor;
   }
 
+  /**
+   * @template T
+   * @param {string} caminhoBin
+   * @param {import('./tipos.js').FaixaBytes} faixa
+   * @returns {Promise<T>}
+   */
   async function bloco(caminhoBin, faixa) {
     const corpo = await buscar(caminhoBin, { faixa });
     if (corpo === null) throw new ErroFonte(`Fatia ausente: ${caminhoBin}.`);
-    return JSON.parse(await gunzip(corpo));
+    return /** @type {T} */ (JSON.parse(await gunzip(corpo)));
   }
 
   return {
     async versaoAtual() {
-      const atual = await json('atual.json', { ttl: 600, semMemoria: true });
+      const atual = await /** @type {Promise<import('./tipos.js').VersaoAtualArquivo | null>} */ (
+        json('atual.json', { ttl: 600, semMemoria: true })
+      );
       if (!atual?.versao) throw new ErroFonte('Ainda não há versão processada publicada.');
       return atual.versao;
     },
