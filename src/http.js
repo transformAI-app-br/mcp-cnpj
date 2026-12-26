@@ -15,6 +15,11 @@ export class ErroJsonInvalido extends Error {
   }
 }
 
+/**
+ * @param {Request} req
+ * @param {number} [limiteBytes]
+ * @returns {Promise<unknown>}
+ */
 export async function lerJsonComLimite(req, limiteBytes = LIMITE_CORPO_BYTES) {
   const cl = req.headers.get('content-length');
   if (cl !== null) {
@@ -27,6 +32,7 @@ export async function lerJsonComLimite(req, limiteBytes = LIMITE_CORPO_BYTES) {
   let texto = '';
   if (req.body) {
     const reader = req.body.getReader();
+    /** @type {Uint8Array[]} */
     const pedacos = [];
     let total = 0;
     try {

@@ -1,6 +1,12 @@
 // Validação mínima de JSON Schema, só com o que as ferramentas usam.
 import { ErroEntrada } from './erros.js';
 
+/**
+ * @param {import('./tipos.js').EsquemaJson | undefined} esquema
+ * @param {unknown} valor
+ * @param {string} [caminho]
+ * @returns {unknown}
+ */
 export function validar(esquema, valor, caminho = 'entrada') {
   if (!esquema || typeof esquema !== 'object') {
     throw new ErroEntrada(`Esquema inválido em "${caminho}".`);
@@ -8,19 +14,20 @@ export function validar(esquema, valor, caminho = 'entrada') {
   if (esquema.type === 'object') {
     if (valor === undefined || valor === null) valor = {};
     if (typeof valor !== 'object' || Array.isArray(valor)) throw new ErroEntrada(`${caminho} deve ser um objeto.`);
+    const objeto = /** @type {Record<string, unknown>} */ (valor);
     const props = esquema.properties ?? {};
     for (const campo of esquema.required ?? []) {
-      if (!Object.hasOwn(valor, campo) || valor[campo] === undefined) throw new ErroEntrada(`Falta o campo obrigatório "${campo}".`);
+      if (!Object.hasOwn(objeto, campo) || objeto[campo] === undefined) throw new ErroEntrada(`Falta o campo obrigatório "${campo}".`);
     }
     if (esquema.additionalProperties === false) {
-      for (const campo of Object.keys(valor)) {
+      for (const campo of Object.keys(objeto)) {
         if (!Object.hasOwn(props, campo)) throw new ErroEntrada(`Campo desconhecido: "${campo}".`);
       }
     }
     for (const [campo, sub] of Object.entries(props)) {
-      if (Object.hasOwn(valor, campo) && valor[campo] !== undefined) validar(sub, valor[campo], campo);
+      if (Object.hasOwn(objeto, campo) && objeto[campo] !== undefined) validar(sub, objeto[campo], campo);
     }
-    return valor;
+    return objeto;
   }
   if (esquema.type === 'array') {
     if (!Array.isArray(valor)) throw new ErroEntrada(`"${caminho}" deve ser uma lista.`);
