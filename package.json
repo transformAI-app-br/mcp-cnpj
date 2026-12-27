@@ -6,9 +6,15 @@
   "description": "MCP e API não oficiais dos dados abertos do CNPJ da Receita Federal, com procedência em cada resposta.",
   "license": "Apache-2.0",
   "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
     "openapi": "node scripts/gerar-openapi.mjs",
     "test": "node --test test/unidade.test.js",
     "test:ao-vivo": "node --test test/ao-vivo.test.js",
     "deploy": "node scripts/gerar-openapi.mjs && npx --yes wrangler@4.166.0 deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261223.1",
+    "@types/node": "26.6.12",
+    "typescript": "5.9.3"
   }
 }

@@ -250,3 +250,55 @@ test('deduplicação: CNAEs repetidos não dobram contagem nem listagem', async 
   assert.equal(lista.total, 153);
   assert.equal(lista.estabelecimentos.length, 10);
 });
+
+test('REST: GET /{cnpj} aceita %2F conforme OpenAPI e rejeita codificação inválida ou rota reservada', async () => {
+  const app = criarApp({ leitor: leitorFalso() });
+
+  const comBarraCodificada = await app.fetch(new Request('https://transformai.app.br/api/v1/cnpj/12.345.678%2F0001-95'));
+  assert.equal(comBarraCodificada.status, 200);
+  assert.equal((await comBarraCodificada.json()).estabelecimento.razao_social, 'ACME LTDA');
+
+  const alfaComBarraCodificada = await app.fetch(new Request('https://transformai.app.br/api/v1/cnpj/12.ABC.345%2F0001-84'));
+  assert.equal(alfaComBarraCodificada.status, 200);
+  assert.equal((await alfaComBarraCodificada.json()).estabelecimento.razao_social, 'NOVA ALFA');
+
+  const malformado = await app.fetch(new Request('https://transformai.app.br/api/v1/cnpj/12345678%ZZ0195'));
+  assert.equal(malformado.status, 404);
+
+  const reservadaCodificada = await app.fetch(new Request('https://transformai.app.br/api/v1/cnpj/%65stabelecimentos'));
+  assert.equal(reservadaCodificada.status, 404);
+});
+
+test('municipio_ibge nulo não resolve nome indevido e MCP trata payloads inválidos e método desconhecido', async () => {
+  const base = leitorFalso();
+  const leitor = {
+    ...base,
+    async municipios() { return { 3106200: ['Belo Horizonte', 'MG'], null: ['ERRO', 'XX'] }; },
+    async paginaLista() { return [['00000000000191', 'EXTERIOR LTDA', null, 'matriz', '2020-01-01', null, 'demais']]; },
+    async indiceListaCnae() { return { paginas: [pag(0)], municipio: { sem_municipio: [0, 1, 1] }, total: 1 }; },
+    async blocoCnpj() { return { 12345678000195: { razao_social: 'EXTERIOR LTDA', situacao: 'ativa', cnae_principal: '4685100', municipio_ibge: null, uf: 'EX' } }; },
+  };
+  const app = criarApp({ leitor });
+
+  const consulta = (await chamar(app, 'consultar_cnpj', { cnpj: '12345678000195' })).structuredContent;
+  assert.equal(consulta.estabelecimento.municipio, null);
+
+  const listagem = (await chamar(app, 'listar_estabelecimentos', { uf: 'MG', cnae: ['4685100'] })).structuredContent;
+  assert.equal(listagem.estabelecimentos[0].municipio, null);
+
+  const metodoDesconhecido = await app.fetch(new Request('https://transformai.app.br/mcp/cnpj', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'nao/existe' }),
+  }));
+  const corpoDesconhecido = await metodoDesconhecido.json();
+  assert.equal(corpoDesconhecido.error.code, -32601);
+  assert.equal(corpoDesconhecido.id, 7);
+
+  const payloadPrimitivo = await app.fetch(new Request('https://transformai.app.br/mcp/cnpj', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(123),
+  }));
+  assert.equal((await payloadPrimitivo.json()).error.code, -32600);
+});
