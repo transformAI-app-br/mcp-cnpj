@@ -23,33 +23,87 @@ export const CORS = {
   'Access-Control-Expose-Headers': 'Mcp-Session-Id, MCP-Protocol-Version',
 };
 
+class ErroRpc extends Error {
+  /**
+   * @param {string} message
+   * @param {number} rpc
+   * @param {import('./tipos.js').IdJsonRpc | undefined} id
+   */
+  constructor(message, rpc, id) {
+    super(message);
+    this.rpc = rpc;
+    this.id = id;
+  }
+}
+
+/**
+ * @param {unknown} valor
+ * @returns {valor is Record<string, unknown>}
+ */
+function ehObjeto(valor) {
+  return typeof valor === 'object' && valor !== null && !Array.isArray(valor);
+}
+
+/**
+ * @param {unknown} valor
+ * @returns {import('./tipos.js').IdJsonRpc | undefined}
+ */
+function idJsonRpc(valor) {
+  return typeof valor === 'string' || typeof valor === 'number' || valor === null ? valor : undefined;
+}
+
+/**
+ * @param {unknown} corpo
+ * @param {number} [status]
+ * @param {Record<string, string>} [extra]
+ * @returns {Response}
+ */
 function json(corpo, status = 200, extra = {}) {
   return new Response(JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json', ...CORS, ...extra } });
 }
 
+/**
+ * @param {import('./tipos.js').IdJsonRpc | undefined} id
+ * @param {number} code
+ * @param {string} message
+ * @param {number} [status]
+ * @returns {Response}
+ */
 const erroRpc = (id, code, message, status = 200) => json({ jsonrpc: '2.0', id: id ?? null, error: { code, message } }, status);
 
+/**
+ * @param {import('./tipos.js').MensagemJsonRpc} msg
+ * @param {import('./tipos.js').ContextoExecucao} contexto
+ * @returns {Promise<Record<string, unknown>>}
+ */
 async function responder(msg, contexto) {
   const { id, method, params } = msg;
+  const parametros = ehObjeto(params) ? params : undefined;
   switch (method) {
     case 'initialize': {
-      const pedida = params?.protocolVersion;
-      return { protocolVersion: VERSOES.includes(pedida) ? pedida : VERSOES[0], capabilities: { tools: { listChanged: false } }, serverInfo: SERVIDOR, instructions: INSTRUCOES };
+      const pedida = parametros?.protocolVersion;
+      const protocolVersion = typeof pedida === 'string' && VERSOES.includes(pedida) ? pedida : VERSOES[0];
+      return { protocolVersion, capabilities: { tools: { listChanged: false } }, serverInfo: SERVIDOR, instructions: INSTRUCOES };
     }
     case 'ping':
       return {};
     case 'tools/list':
       return { tools: definicoes };
     case 'tools/call': {
-      const { resultado, erro } = await executar(params?.name, params?.arguments, contexto);
+      const { resultado, erro } = await executar(parametros?.name, parametros?.arguments, contexto);
       if (erro) return { content: [{ type: 'text', text: erro }], isError: true };
       return { content: [{ type: 'text', text: JSON.stringify(resultado) }], structuredContent: resultado };
     }
     default:
-      throw Object.assign(new Error(`Método não suportado: ${method}`), { rpc: -32601, id });
+      throw new ErroRpc(`Método não suportado: ${method}`, -32601, id);
   }
 }
 
+/**
+ * @param {Request} req
+ * @param {import('./tipos.js').ContextoExecucao} contexto
+ * @returns {Promise<Response>}
+ */
 export async function tratarMcp(req, contexto) {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   if (req.method === 'GET') {
@@ -67,18 +121,25 @@ export async function tratarMcp(req, contexto) {
     return erroRpc(null, -32700, 'JSON inválido');
   }
   if (Array.isArray(msg)) return erroRpc(null, -32600, 'Lotes de mensagens não são suportados');
-  if (msg?.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
+  if (!ehObjeto(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
     // Respostas do cliente (sem method) não esperam retorno.
-    if (msg && msg.method === undefined && (msg.result !== undefined || msg.error !== undefined)) return new Response(null, { status: 202, headers: CORS });
-    return erroRpc(msg?.id, -32600, 'Mensagem JSON-RPC inválida');
+    if (ehObjeto(msg) && msg.method === undefined && (msg.result !== undefined || msg.error !== undefined)) return new Response(null, { status: 202, headers: CORS });
+    return erroRpc(ehObjeto(msg) ? idJsonRpc(msg.id) : undefined, -32600, 'Mensagem JSON-RPC inválida');
   }
+  const id = idJsonRpc(msg.id);
   if (msg.id === undefined) return new Response(null, { status: 202, headers: CORS }); // notificação
 
   try {
-    return json({ jsonrpc: '2.0', id: msg.id, result: await responder(msg, contexto) });
+    const mensagem = /** @type {import('./tipos.js').MensagemJsonRpc} */ ({
+      jsonrpc: '2.0',
+      id,
+      method: msg.method,
+      params: msg.params,
+    });
+    return json({ jsonrpc: '2.0', id: msg.id, result: await responder(mensagem, contexto) });
   } catch (erro) {
-    if (erro.rpc) return erroRpc(msg.id, erro.rpc, erro.message);
+    if (erro instanceof ErroRpc) return erroRpc(id, erro.rpc, erro.message);
     console.error('erro no MCP', msg.method, String(erro));
-    return erroRpc(msg.id, -32603, 'Erro interno');
+    return erroRpc(id, -32603, 'Erro interno');
   }
 }

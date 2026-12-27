@@ -6,8 +6,15 @@ import { criarLeitor } from './dados.js';
 import { tratarMcp } from './mcp.js';
 import { tratarRest } from './rest.js';
 
+/**
+ * @param {import('./tipos.js').DependenciasApp} [deps]
+ */
 export function criarApp(deps = {}) {
   return {
+    /**
+     * @param {Request} req
+     * @returns {Promise<Response>}
+     */
     async fetch(req) {
       const url = new URL(req.url);
       const leitor = deps.leitor ?? criarLeitor({ cache: typeof caches !== 'undefined' ? caches.default : null });
