@@ -7,6 +7,7 @@ const ok = (schema, d) => ({ description: d, content: { 'application/json': { sc
 const erros = { 400: { $ref: '#/components/responses/EntradaInvalida' }, 502: { $ref: '#/components/responses/FonteIndisponivel' } };
 const versao = { name: 'versao', in: 'query', required: false, schema: f.procedencia.inputSchema.properties.versao };
 const detalhe = { name: 'detalhe', in: 'query', required: false, schema: f.procedencia.inputSchema.properties.detalhe, description: f.procedencia.inputSchema.properties.detalhe.description };
+const observacoes = { type: 'array', items: { type: 'string' }, description: 'Avisos sobre o resultado, como CNAE que não existe na tabela da Receita' };
 
 const spec = {
   openapi: '3.1.0',
@@ -26,10 +27,10 @@ const spec = {
       parameters: [{ name: 'texto', in: 'query', required: true, schema: f.buscar_cnae.inputSchema.properties.texto }, detalhe], responses: { 200: ok({ type: 'object' }, 'Atividades encontradas'), ...erros } } },
     '/contagem': { post: { tags: ['Consultas'], operationId: 'contarEstabelecimentos', summary: f.contar_estabelecimentos.title, description: f.contar_estabelecimentos.description,
       requestBody: { required: true, content: { 'application/json': { schema: f.contar_estabelecimentos.inputSchema, examples: { aco_mg: { summary: 'Atacado de produtos siderúrgicos em MG, por município', value: { uf: 'MG', cnae: ['4685100'], agrupar_por: 'municipio' } } } } } },
-      responses: { 200: ok({ type: 'object', properties: { versao: { type: 'string' }, total: { type: 'integer' }, total_grupos: { type: 'integer' }, grupos: { type: 'array', items: { type: 'object' } }, outros: { type: 'object', properties: { grupos: { type: 'integer' }, quantidade: { type: 'integer' } } }, procedencia: ref('Procedencia') } }, 'Contagem e procedência; no resumo, os maiores grupos e o restante em outros'), ...erros } } },
+      responses: { 200: ok({ type: 'object', properties: { versao: { type: 'string' }, total: { type: 'integer' }, total_grupos: { type: 'integer' }, grupos: { type: 'array', items: { type: 'object' } }, outros: { type: 'object', properties: { grupos: { type: 'integer' }, quantidade: { type: 'integer' } } }, observacoes, procedencia: ref('Procedencia') } }, 'Contagem e procedência; no resumo, os maiores grupos e o restante em outros'), ...erros } } },
     '/estabelecimentos': { post: { tags: ['Consultas'], operationId: 'listarEstabelecimentos', summary: f.listar_estabelecimentos.title, description: f.listar_estabelecimentos.description,
       requestBody: { required: true, content: { 'application/json': { schema: f.listar_estabelecimentos.inputSchema, examples: { bh: { summary: 'Atacado de produtos siderúrgicos em Belo Horizonte', value: { uf: 'MG', cnae: ['4685100'], municipio_ibge: '3106200', limite: 20 } } } } } },
-      responses: { 200: ok({ type: 'object', properties: { total: { type: 'integer' }, pagina: { type: 'integer' }, paginas: { type: 'integer' }, estabelecimentos: { type: 'array', items: ref('Estabelecimento') }, procedencia: ref('Procedencia') } }, 'Estabelecimentos e procedência'), ...erros } } },
+      responses: { 200: ok({ type: 'object', properties: { total: { type: 'integer' }, pagina: { type: 'integer' }, paginas: { type: 'integer' }, estabelecimentos: { type: 'array', items: ref('Estabelecimento') }, observacoes, procedencia: ref('Procedencia') } }, 'Estabelecimentos e procedência'), ...erros } } },
     '/{cnpj}': { get: { tags: ['Consultas'], operationId: 'consultarCnpj', summary: f.consultar_cnpj.title, description: f.consultar_cnpj.description,
       parameters: [{ name: 'cnpj', in: 'path', required: true, schema: { type: 'string' }, description: '14 caracteres, com ou sem pontuação (use %2F no lugar da barra)' }, detalhe, versao],
       responses: { 200: ok({ type: 'object', properties: { encontrado: { type: 'boolean' }, estabelecimento: ref('Estabelecimento'), procedencia: ref('Procedencia') } }, 'Cadastro público'), ...erros } } },

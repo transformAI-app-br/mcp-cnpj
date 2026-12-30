@@ -47,6 +47,25 @@ async function procedenciaDe(leitor, versao, args) {
   return { ...base, amostra: Boolean(p.amostra), arquivos: p.arquivos, conjunto_de_dados: CONJUNTO, especificacao: ESPECIFICACAO };
 }
 
+// CNAE fora do índice da UF: ou não tem estabelecimentos ali (total 0 correto), ou não existe na
+// tabela da Receita. Só o segundo caso gera aviso; a tabela só é lida quando falta algum no índice.
+/**
+ * @param {import('./tipos.js').LeitorDados} leitor
+ * @param {string} versao
+ * @param {string[]} foraDoIndice
+ * @returns {Promise<string[]>}
+ */
+async function avisosCnae(leitor, versao, foraDoIndice) {
+  if (!foraDoIndice.length) return [];
+  const tabela = await leitor.cnaes(versao);
+  if (!tabela) return [`Não foi possível conferir na tabela de CNAEs da Receita: ${foraDoIndice.join(', ')}.`];
+  const codigos = new Set(tabela.map((c) => c.codigo));
+  const inexistentes = foraDoIndice.filter((c) => !codigos.has(c));
+  if (!inexistentes.length) return [];
+  const [sujeito, verbo] = inexistentes.length > 1 ? ['CNAEs', 'não existem'] : ['CNAE', 'não existe'];
+  return [`${sujeito} ${inexistentes.join(', ')} ${verbo} na tabela da Receita e não ${inexistentes.length > 1 ? 'entram' : 'entra'} no total. Use buscar_cnae para achar o código certo.`];
+}
+
 /** @type {{
  *   buscar_cnae: (args: import('./tipos.js').ArgsBuscarCnae, contexto: import('./tipos.js').ContextoExecucao) => Promise<Record<string, unknown>>;
  *   contar_estabelecimentos: (args: import('./tipos.js').ArgsContarEstabelecimentos, contexto: import('./tipos.js').ContextoExecucao) => Promise<Record<string, unknown>>;
@@ -127,6 +146,7 @@ const executores = {
     /** @type {string[]} */
     const observacoes = [];
     if (args.cnae_secundario && cnaes.length > 1) observacoes.push('Com atividade secundária e várias atividades, um estabelecimento pode ser contado em mais de uma delas.');
+    observacoes.push(...await avisosCnae(leitor, versao, cnaes.filter((c) => !indice.cnae[c])));
     let agrupamento = {};
     if (agrupar) {
       const n = completo(args) ? lista.length : (args.limite ?? LIMITE_RESUMO);
@@ -192,7 +212,10 @@ const executores = {
         municipio: municipio_ibge ? nomes[municipio_ibge]?.[0] ?? null : null,
         porte,
       })),
-      observacoes: ['Só estabelecimentos ativos, pela atividade principal. Sem dados de sócios, endereços ou contatos.'],
+      observacoes: [
+        'Só estabelecimentos ativos, pela atividade principal. Sem dados de sócios, endereços ou contatos.',
+        ...await avisosCnae(leitor, versao, cnaes.filter((c) => !indice.cnae[c])),
+      ],
       procedencia: await procedenciaDe(leitor, versao, args),
     };
   },

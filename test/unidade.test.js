@@ -302,3 +302,73 @@ test('municipio_ibge nulo não resolve nome indevido e MCP trata payloads invál
   }));
   assert.equal((await payloadPrimitivo.json()).error.code, -32600);
 });
+
+const INEXISTENTE = /não (existe|existem) na tabela da Receita/;
+
+async function postarRest(app, rota, corpo) {
+  const r = await app.fetch(new Request(`https://transformai.app.br/api/v1/cnpj/${rota}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
+  }));
+  return { status: r.status, corpo: await r.json() };
+}
+
+test('CNAE inexistente sozinho: contar e listar avisam em observacoes, no MCP e no REST', async () => {
+  const app = criarApp({ leitor: leitorFalso() });
+  for (const [ferramenta, rota] of [['contar_estabelecimentos', 'contagem'], ['listar_estabelecimentos', 'estabelecimentos']]) {
+    const args = { uf: 'MG', cnae: ['9999999', '9999999'] };
+    const mcp = await chamar(app, ferramenta, args);
+    assert.equal(mcp.isError, undefined);
+    assert.equal(mcp.structuredContent.total, 0);
+    const avisos = mcp.structuredContent.observacoes.filter((o) => INEXISTENTE.test(o));
+    assert.equal(avisos.length, 1, `${ferramenta} avisa uma vez`);
+    assert.equal(avisos[0].match(/9999999/g).length, 1, 'código repetido aparece uma vez');
+    assert.match(avisos[0], /buscar_cnae/);
+
+    const rest = await postarRest(app, rota, args);
+    assert.equal(rest.status, 200);
+    assert.deepEqual(rest.corpo.observacoes, mcp.structuredContent.observacoes);
+  }
+});
+
+test('CNAE válido misturado com inexistentes: mantém o resultado do válido e cita só os inexistentes', async () => {
+  const app = criarApp({ leitor: leitorFalso() });
+  for (const ferramenta of ['contar_estabelecimentos', 'listar_estabelecimentos']) {
+    // 0111301 existe na tabela e não tem estabelecimentos em MG: não pode ser citado.
+    const r = (await chamar(app, ferramenta, { uf: 'MG', cnae: ['4685100', '9999999', '0111301', '8888888'] })).structuredContent;
+    assert.equal(r.total, 153);
+    const avisos = r.observacoes.filter((o) => INEXISTENTE.test(o));
+    assert.equal(avisos.length, 1, `${ferramenta} avisa uma vez`);
+    assert.deepEqual(avisos[0].match(/\d{7}/g), ['9999999', '8888888']);
+  }
+});
+
+test('CNAE válido sem estabelecimentos na UF: total 0 sem aviso, e a tabela só é lida quando falta no índice', async () => {
+  const leitor = leitorFalso();
+  const { cnaes } = leitor;
+  let leituras = 0;
+  leitor.cnaes = async (v) => { leituras += 1; assert.equal(v, V); return cnaes(); };
+  const app = criarApp({ leitor });
+
+  const contagem = (await chamar(app, 'contar_estabelecimentos', { uf: 'MG', cnae: ['0111301'] })).structuredContent;
+  assert.equal(contagem.total, 0);
+  assert.deepEqual(contagem.observacoes, []);
+  const lista = (await chamar(app, 'listar_estabelecimentos', { uf: 'MG', cnae: ['0111301'] })).structuredContent;
+  assert.equal(lista.total, 0);
+  assert.deepEqual(lista.estabelecimentos, []);
+  assert.equal(lista.observacoes.length, 1, 'só a observação fixa da listagem');
+  assert.equal(leituras, 2, 'cada consulta confere a tabela oficial uma vez');
+
+  await chamar(app, 'contar_estabelecimentos', { uf: 'MG', cnae: ['4685100'] });
+  await chamar(app, 'listar_estabelecimentos', { uf: 'MG', cnae: ['4685100'] });
+  assert.equal(leituras, 2, 'CNAE presente no índice não lê a tabela');
+});
+
+test('tabela de CNAEs ausente na versão: avisa que não conferiu, sem afirmar que o CNAE não existe', async () => {
+  const app = criarApp({ leitor: { ...leitorFalso(), async cnaes() { return null; } } });
+  for (const ferramenta of ['contar_estabelecimentos', 'listar_estabelecimentos']) {
+    const r = (await chamar(app, ferramenta, { uf: 'MG', cnae: ['0111301'] })).structuredContent;
+    assert.equal(r.total, 0);
+    assert.ok(!r.observacoes.some((o) => INEXISTENTE.test(o)));
+    assert.match(r.observacoes.at(-1), /Não foi possível conferir.*0111301/);
+  }
+});

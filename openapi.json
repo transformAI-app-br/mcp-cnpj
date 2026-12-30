@@ -222,6 +222,13 @@
                         }
                       }
                     },
+                    "observacoes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Avisos sobre o resultado, como CNAE que não existe na tabela da Receita"
+                    },
                     "procedencia": {
                       "$ref": "#/components/schemas/Procedencia"
                     }
@@ -344,6 +351,13 @@
                       "items": {
                         "$ref": "#/components/schemas/Estabelecimento"
                       }
+                    },
+                    "observacoes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Avisos sobre o resultado, como CNAE que não existe na tabela da Receita"
                     },
                     "procedencia": {
                       "$ref": "#/components/schemas/Procedencia"

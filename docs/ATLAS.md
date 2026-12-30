@@ -531,3 +531,22 @@ Total de commits analisados: **11** (de `64f4b9b47ca244db723ea2c1226c6d242312696
 | `docs/ATLAS.json` | Artefato documental gerado nesta entrega (#1727), ausente do snapshot origin/main auditado. |
 | `docs/ATLAS.md` | Artefato documental gerado nesta entrega (#1727), ausente do snapshot origin/main auditado. |
 
+## 8. Atualizações posteriores ao snapshot auditado
+
+### Card #1846 — aviso explícito para CNAE inexistente
+- **SHA base:** `798f675bc903cd0011cdf189e75a67d118b01c56`
+- **Nota:** Seções 1 a 7 descrevem o snapshot auditado 7a311758b92403d32b1c00c3856c5e6999517756. Esta entrada registra só a mudança do card #1846, com linhas desta entrega; os PRs #5, #6 e #8 não têm entrada própria aqui.
+
+| Arquivo | Componente | Linhas | O que faz |
+|---|---|---|---|
+| `src/ferramentas.js` | `avisosCnae` | 50-67 | Recebe os CNAEs fora do índice da UF e lê cnaes.json da versão com leitor.cnaes(versao). Retorna um aviso com os códigos que não existem na tabela da Receita, ou um aviso de conferência não feita se a tabela não existe na versão. Sem CNAE fora do índice, não lê a tabela. |
+| `src/ferramentas.js` | `executores.contar_estabelecimentos` | 97-167 | Inclui os avisos de avisosCnae em observacoes. O total não muda. |
+| `src/ferramentas.js` | `executores.listar_estabelecimentos` | 169-221 | Inclui os avisos de avisosCnae em observacoes, depois da observação fixa. O total não muda. |
+| `scripts/gerar-openapi.mjs` | `observacoes` | 10 | Declara observacoes (array de string) nas respostas 200 de /contagem e /estabelecimentos; openapi.json foi regenerado com npm run openapi. |
+| `test/unidade.test.js` | `testes de CNAE inexistente` | 305-374 | Quatro testes sem rede: CNAE inexistente sozinho (MCP e REST), mistura com CNAE válido, CNAE válido sem estabelecimentos na UF e tabela ausente na versão. |
+
+| Caso | Resposta |
+|---|---|
+| CNAE não existe na tabela da Receita | HTTP 200, código fora do total e aviso em observacoes com os códigos |
+| CNAE válido sem estabelecimentos na UF | HTTP 200, total 0 e nenhum aviso novo (igual ao anterior) |
+| Tabela de CNAEs ausente na versão | HTTP 200 e aviso de que não foi possível conferir |

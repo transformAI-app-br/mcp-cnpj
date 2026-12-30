@@ -2371,5 +2371,58 @@
       "conformidade_d0031": "Redação sem antropomorfização; uso dos termos serviço, Worker, aplicação e cliente MCP.",
       "conformidade_pts_transformai": "Frases curtas, voz ativa e termos objetivos em pt-BR."
     }
-  }
+  },
+  "atualizacoes_posteriores": [
+    {
+      "card": "#1846",
+      "sha_base": "798f675bc903cd0011cdf189e75a67d118b01c56",
+      "nota": "Seções 1 a 7 descrevem o snapshot auditado 7a311758b92403d32b1c00c3856c5e6999517756. Esta entrada registra só a mudança do card #1846, com linhas desta entrega; os PRs #5, #6 e #8 não têm entrada própria aqui.",
+      "componentes": [
+        {
+          "arquivo": "src/ferramentas.js",
+          "nome": "avisosCnae",
+          "linhas": "50-67",
+          "o_que_faz": "Recebe os CNAEs fora do índice da UF e lê cnaes.json da versão com leitor.cnaes(versao). Retorna um aviso com os códigos que não existem na tabela da Receita, ou um aviso de conferência não feita se a tabela não existe na versão. Sem CNAE fora do índice, não lê a tabela."
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "nome": "executores.contar_estabelecimentos",
+          "linhas": "97-167",
+          "o_que_faz": "Inclui os avisos de avisosCnae em observacoes. O total não muda."
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "nome": "executores.listar_estabelecimentos",
+          "linhas": "169-221",
+          "o_que_faz": "Inclui os avisos de avisosCnae em observacoes, depois da observação fixa. O total não muda."
+        },
+        {
+          "arquivo": "scripts/gerar-openapi.mjs",
+          "nome": "observacoes",
+          "linhas": "10",
+          "o_que_faz": "Declara observacoes (array de string) nas respostas 200 de /contagem e /estabelecimentos; openapi.json foi regenerado com npm run openapi."
+        },
+        {
+          "arquivo": "test/unidade.test.js",
+          "nome": "testes de CNAE inexistente",
+          "linhas": "305-374",
+          "o_que_faz": "Quatro testes sem rede: CNAE inexistente sozinho (MCP e REST), mistura com CNAE válido, CNAE válido sem estabelecimentos na UF e tabela ausente na versão."
+        }
+      ],
+      "comportamento": [
+        {
+          "caso": "CNAE não existe na tabela da Receita",
+          "resposta": "HTTP 200, código fora do total e aviso em observacoes com os códigos"
+        },
+        {
+          "caso": "CNAE válido sem estabelecimentos na UF",
+          "resposta": "HTTP 200, total 0 e nenhum aviso novo (igual ao anterior)"
+        },
+        {
+          "caso": "Tabela de CNAEs ausente na versão",
+          "resposta": "HTTP 200 e aviso de que não foi possível conferir"
+        }
+      ]
+    }
+  ]
 }
